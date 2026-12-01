@@ -47,7 +47,8 @@ class Game extends Model
 
     /**
      * Estado que se muestra en el portal. El marcado a mano manda; con "scheduled" se deduce:
-     * con carreras capturadas y fecha pasada es Final (si no hay empate), el mismo día es En juego.
+     * con carreras capturadas y fecha pasada es Final (si no hay empate), el mismo día ya pasada
+     * su hora es En juego.
      */
     public function effectiveStatus(): string
     {
@@ -63,7 +64,8 @@ class Game extends Model
         $day = $this->scheduled_at->toDateString();
         $today = now()->toDateString();
 
-        if ($day > $today) {
+        // Aún no empieza: otro día, o hoy pero antes de su hora (si la tiene)
+        if ($day > $today || ($day === $today && $this->scheduledTime() !== null && now()->lt($this->scheduled_at))) {
             return 'scheduled';
         }
 
