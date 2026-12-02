@@ -274,6 +274,8 @@
                         <v-list-item prepend-icon="mdi-microsoft-excel" title="XLS Partidos" @click="exportCalendar('xlsx', 'games')" />
                         <v-list-item prepend-icon="mdi-microsoft-excel" title="XLS Series" @click="exportCalendar('xlsx', 'series')" />
                         <v-divider class="my-1" />
+                        <v-list-item prepend-icon="mdi-calendar-arrow-right" title="Recalendarizar" @click="openRescheduleDialog" />
+                        <v-divider class="my-1" />
                         <v-list-item prepend-icon="mdi-delete-outline" title="Eliminar" base-color="error" @click="confirmAction = 'clear'" />
                       </v-list>
                     </v-menu>
@@ -535,6 +537,48 @@
       :loading="isSavingGame"
       @save="saveGame"
     />
+
+    <!-- Recalendarizar: mover partidos N días desde una fecha -->
+    <v-dialog v-model="showRescheduleDialog" max-width="480px" :persistent="isRescheduling">
+      <v-card class="rounded-xl pa-2" theme="ejp">
+        <v-card-title class="text-h6 font-weight-black text-grey-darken-4 pt-4 px-4">
+          Recalendarizar
+        </v-card-title>
+        <v-card-text class="text-body-2 text-grey-darken-2">
+          <p class="mb-4">Mueve los partidos desde un día de juego en adelante. Se conserva la hora de cada partido.</p>
+          <v-select
+            v-model="reschedule.from"
+            :items="rescheduleDates"
+            label="Mover a partir del"
+            variant="outlined"
+            density="compact"
+            class="mb-3"
+          />
+          <v-text-field
+            v-model="reschedule.to"
+            type="date"
+            label="Nueva fecha para ese día"
+            variant="outlined"
+            density="compact"
+            :hide-details="rescheduleDays !== 0"
+            :error-messages="rescheduleDays === 0 ? 'Elige una fecha distinta' : []"
+          />
+          <v-alert v-if="rescheduleDays !== 0" type="info" variant="tonal" density="compact" class="mt-4 text-body-2">
+            Se moverán <strong>{{ rescheduleCount }}</strong> {{ rescheduleCount === 1 ? 'partido' : 'partidos' }}
+            <strong>{{ Math.abs(rescheduleDays) }} {{ Math.abs(rescheduleDays) === 1 ? 'día' : 'días' }}</strong>
+            {{ rescheduleDays > 0 ? 'después' : 'antes' }}.
+          </v-alert>
+        </v-card-text>
+        <v-card-actions class="pa-4 pt-0 justify-end ga-2">
+          <v-btn variant="outlined" color="grey-darken-1" class="text-capitalize rounded-pill px-5" :disabled="isRescheduling" @click="showRescheduleDialog = false">
+            Cancelar
+          </v-btn>
+          <v-btn color="primary" variant="flat" class="text-capitalize rounded-pill px-5 font-weight-bold" :loading="isRescheduling" :disabled="rescheduleDays === 0" @click="runReschedule">
+            Mover partidos
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
 
     <!-- Confirmaciones -->
     <v-dialog :model-value="!!confirmAction" max-width="420px" persistent>
@@ -962,6 +1006,56 @@ const openBoxscore = (item) => {
     return
   }
   router.push({ name: 'GameBoxscore', params: { id: props.id, gameId: item.id } })
+}
+
+// ---------- RECALENDARIZAR ----------
+const showRescheduleDialog = ref(false)
+const isRescheduling = ref(false)
+const reschedule = ref({ from: null, to: null })
+
+// Días con partidos, para elegir desde cuál se mueve
+const rescheduleDates = computed(() => [...new Set(gamesStore.games.map(game => game.scheduled_at.substring(0, 10)))]
+  .sort()
+  .map((date, index) => ({ value: date, title: index === 0 ? `${formatDate(date)} (todo el calendario)` : formatDate(date) })))
+
+const rescheduleDays = computed(() => {
+  const from = parseDate(reschedule.value.from)
+  const to = parseDate(reschedule.value.to)
+  return from && to ? Math.round((to - from) / 86400000) : 0
+})
+
+const rescheduleCount = computed(() => gamesStore.games.filter(game => game.scheduled_at.substring(0, 10) >= reschedule.value.from).length)
+
+// Por omisión: todo el calendario una semana después
+const openRescheduleDialog = () => {
+  const from = rescheduleDates.value[0]?.value
+  const to = parseDate(from)
+  to.setDate(to.getDate() + 7)
+  reschedule.value = { from, to: toIsoDate(to) }
+  showRescheduleDialog.value = true
+}
+
+// Al cambiar el día de inicio, la nueva fecha conserva el mismo desplazamiento
+watch(() => reschedule.value.from, (from, previous) => {
+  if (!previous || !from || !showRescheduleDialog.value) return
+  const to = parseDate(reschedule.value.to)
+  to.setDate(to.getDate() + Math.round((parseDate(from) - parseDate(previous)) / 86400000))
+  reschedule.value.to = toIsoDate(to)
+})
+
+const runReschedule = async () => {
+  isRescheduling.value = true
+  try {
+    const isFirst = reschedule.value.from === rescheduleDates.value[0]?.value
+    const result = await gamesStore.reschedule(props.id, isFirst ? null : reschedule.value.from, rescheduleDays.value)
+    syncOptionsFromGames()
+    notify.success(`${result.message} ${Math.abs(rescheduleDays.value)} ${Math.abs(rescheduleDays.value) === 1 ? 'día' : 'días'}`)
+    showRescheduleDialog.value = false
+  } catch (error) {
+    notify.error(getErrorMessage(error, 'Ocurrió un error al recalendarizar'))
+  } finally {
+    isRescheduling.value = false
+  }
 }
 
 // ---------- CONFIRMACIONES ----------

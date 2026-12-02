@@ -354,6 +354,42 @@ class GameController extends Controller
     }
 
     /**
+     * Recalendariza: mueve N días (adelante o atrás) los partidos desde una fecha en adelante,
+     * conservando su hora. Sin "from" se mueve el calendario completo.
+     */
+    public function reschedule(Request $request, Tournament $tournament)
+    {
+        $this->ensureOwner($tournament);
+
+        $validated = $request->validate([
+            'from' => 'nullable|date_format:Y-m-d',
+            'days' => 'required|integer|between:-365,365|not_in:0',
+        ], [
+            'days.not_in' => 'Indica cuántos días se mueven los partidos.',
+        ], [
+            'from' => 'desde',
+            'days' => 'días',
+        ]);
+
+        $games = $tournament->games()
+            ->when($validated['from'] ?? null, fn ($query, $from) => $query->where('scheduled_at', '>=', "{$from} 00:00:00"))
+            ->get();
+
+        abort_if($games->isEmpty(), 422, 'No hay partidos a partir de esa fecha.');
+
+        DB::transaction(function () use ($games, $validated) {
+            foreach ($games as $game) {
+                $game->update(['scheduled_at' => $game->scheduled_at->copy()->addDays($validated['days'])]);
+            }
+        });
+
+        return response()->json([
+            'message' => "Se movieron {$games->count()} partidos",
+            'moved' => $games->count(),
+        ]);
+    }
+
+    /**
      * Elimina el calendario completo del torneo.
      */
     public function destroy(Tournament $tournament)

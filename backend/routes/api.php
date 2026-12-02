@@ -114,7 +114,8 @@ Route::group(['middleware' => ['auth:sanctum']], function() {
     Route::get('/tournaments/{tournament}/games/draft', [GameController::class, 'draft']);
     Route::put('/tournaments/{tournament}/games/draft', [GameController::class, 'saveDraft']);
     Route::delete('/tournaments/{tournament}/games/draft', [GameController::class, 'discardDraft']);
-    Route::put('/tournaments/{tournament}/games/{game}', [GameController::class, 'update']);
+    Route::post('/tournaments/{tournament}/games/reschedule', [GameController::class, 'reschedule']);
+    Route::put('/tournaments/{tournament}/games/{game}',[GameController::class, 'update']);
     Route::get('/tournaments/{tournament}/games/{game}/boxscore', [BoxscoreController::class, 'show']);
     Route::put('/tournaments/{tournament}/games/{game}/boxscore', [BoxscoreController::class, 'update']);
     Route::get('/tournaments/{tournament}/games/{game}/boxscore/pdf', BoxscorePdfController::class);

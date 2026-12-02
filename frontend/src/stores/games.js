@@ -154,6 +154,15 @@ export const useGamesStore = defineStore('games', {
       }
     },
 
+    // Mueve `days` días los partidos desde `from` ('YYYY-MM-DD'; null = todo el calendario)
+    async reschedule(tournamentId, from, days) {
+      const response = await axiosClient.post(`/tournaments/${tournamentId}/games/reschedule`, { from, days })
+      const schedule = await axiosClient.get(`/tournaments/${tournamentId}/games`)
+      this.games = schedule.data.games
+      this.byes = schedule.data.byes
+      return response.data
+    },
+
     async clear(tournamentId) {
       this.loading = true
       try {
