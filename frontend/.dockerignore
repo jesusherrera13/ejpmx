@@ -1,0 +1,12 @@
+# La imagen instala sus dependencias y compila adentro; no se envía lo que se genera en local.
+# .env se conserva: Vite lo lee al compilar (VITE_*).
+node_modules
+dist
+dist-ssr
+coverage
+*.local
+*.log
+*.tsbuildinfo
+.vscode
+.idea
+.DS_Store
