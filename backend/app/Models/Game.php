@@ -103,4 +103,10 @@ class Game extends Model
     {
         return $this->hasMany(GameBattingLine::class)->orderBy('batting_order');
     }
+
+    // Lanzadores de ambos equipos (pestaña Lanzadores del scorecard), el abridor primero
+    public function pitchingLines(): HasMany
+    {
+        return $this->hasMany(GamePitchingLine::class)->orderBy('pitching_order');
+    }
 }

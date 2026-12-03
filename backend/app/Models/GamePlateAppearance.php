@@ -76,6 +76,8 @@ class GamePlateAppearance extends Model
         'stolen_bases',
         'dp_runner_order',
         'dp_notation',
+        'runner_order',
+        'runner_base',
     ];
 
     protected $casts = [
@@ -118,11 +120,37 @@ class GamePlateAppearance extends Model
                 $stats[$column]++;
             }
             $stats['rbi'] += (int) ($appearance['rbi'] ?? 0);
+
+            // Con corredor emergente, lo que pasó después de que entró es del corredor (runnerStats)
+            $runnerBase = (int) ($appearance['runner_base'] ?? 0);
+            if ($runnerBase > 0) {
+                $stats['sb'] += count(array_filter(self::parseSteals($appearance['stolen_bases'] ?? null), fn ($base) => $base <= $runnerBase));
+                continue;
+            }
+
             $stats['r'] += empty($appearance['scored']) ? 0 : 1;
             $stats['sb'] += count(self::parseSteals($appearance['stolen_bases'] ?? null));
             $stats['pk'] += ! empty($appearance['out_on_base']) && ($appearance['out_type'] ?? null) === 'PK' ? 1 : 0;
         }
 
         return $stats;
+    }
+
+    /**
+     * Lo que se le acredita al corredor emergente de un turno: la carrera si anotó, los robos de las
+     * bases posteriores a la que entró y el out por revire.
+     *
+     * @param  array{runner_base?: ?int, scored?: bool, stolen_bases?: ?string, out_on_base?: bool, out_type?: ?string}  $appearance
+     * @return array{r: int, sb: int, pk: int}
+     */
+    public static function runnerStats(array $appearance): array
+    {
+        $runnerBase = (int) ($appearance['runner_base'] ?? 0);
+
+        return [
+            'r' => empty($appearance['scored']) ? 0 : 1,
+            'sb' => count(array_filter(self::parseSteals($appearance['stolen_bases'] ?? null), fn ($base) => $base > $runnerBase)),
+            'pk' => ! empty($appearance['out_on_base']) && ($appearance['out_type'] ?? null) === 'PK' ? 1 : 0,
+        ];
     }
 }
