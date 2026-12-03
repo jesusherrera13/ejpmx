@@ -6,7 +6,8 @@ use App\Services\PlayerPhoto;
 use Illuminate\Console\Command;
 
 /**
- * Deja una sola foto de perfil por jugador (storage/app/public/players/{id}.webp) y borra las sobrantes:
+ * Deja una sola foto de perfil (players/{id}.webp) y una de tarjeta (players/{id}-card.webp) por jugador
+ * y borra las sobrantes:
  * fotos reemplazadas antes de que el nombre fuera fijo, de jugadores sin foto, etc.
  *
  *   php artisan players:cleanup-photos --dry-run   (solo muestra qué haría)
@@ -16,7 +17,7 @@ class CleanupPlayerPhotos extends Command
 {
     protected $signature = 'players:cleanup-photos {--dry-run : Solo muestra lo que haría, sin cambiar nada}';
 
-    protected $description = 'Deja una sola foto de perfil por jugador y borra las fotos que ya no se usan';
+    protected $description = 'Deja una sola foto de perfil y de tarjeta por jugador y borra las fotos que ya no se usan';
 
     public function handle(PlayerPhoto $photos): int
     {

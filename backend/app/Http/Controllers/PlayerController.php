@@ -88,6 +88,22 @@ class PlayerController extends Controller
         return response()->json($photos->delete($player)->load('user:id,name'));
     }
 
+    // Foto de la tarjeta de temporada (Game Stats de la captura, vista Temporada). Ver PlayerPhoto.
+    public function saveCardPhoto(Request $request, Player $player, PlayerPhoto $photos)
+    {
+        $this->ensureOwner($player);
+        $request->validate(['photo' => PlayerPhoto::RULE], [], ['photo' => 'foto']);
+
+        return response()->json($photos->store($player, $request->file('photo'), PlayerPhoto::CARD)->load('user:id,name'));
+    }
+
+    public function deleteCardPhoto(Player $player, PlayerPhoto $photos)
+    {
+        $this->ensureOwner($player);
+
+        return response()->json($photos->delete($player, PlayerPhoto::CARD)->load('user:id,name'));
+    }
+
     public function destroy(Player $player)
     {
         $this->ensureOwner($player);

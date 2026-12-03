@@ -1139,8 +1139,15 @@
             <span class="text-h6 font-weight-black text-grey-darken-4">Game Stats</span>
             <v-btn icon="mdi-close" variant="text" density="comfortable" @click="gameStatsDialog = false" />
           </v-card-title>
-          <v-card-text class="d-flex align-center ga-5">
-            <!-- Foto que sube The Perfect Boxscore (vertical); sin foto, las iniciales -->
+          <!-- Juego: estadísticas del partido con la foto de perfil. Temporada: tarjeta con la foto de tarjeta -->
+          <div class="px-4">
+            <v-btn-toggle v-model="gameStatsView" mandatory density="compact" color="black" variant="outlined" class="rounded-pill">
+              <v-btn value="game" class="text-capitalize px-4">Juego</v-btn>
+              <v-btn value="season" class="text-capitalize px-4">Temporada</v-btn>
+            </v-btn-toggle>
+          </div>
+          <v-card-text v-if="gameStatsView === 'game'" class="d-flex align-center ga-5">
+            <!-- Foto de perfil (vertical); sin foto, las iniciales -->
             <v-img
               v-if="playerPhoto(gameStatsLine)"
               :src="playerPhoto(gameStatsLine)"
@@ -1165,6 +1172,49 @@
               </table>
             </div>
           </v-card-text>
+          <v-card-text v-else>
+            <div class="season-card">
+              <div class="season-card__stats">
+                <div class="season-card__kicker">{{ gameStatsTeam }} · Temporada</div>
+                <div class="season-card__name">{{ playerName(gameStatsLine) }}</div>
+                <div v-if="seasonLoading" class="season-card__note">Cargando estadísticas…</div>
+                <div v-else-if="seasonError" class="season-card__note">{{ seasonError }}</div>
+                <div v-for="stat in SEASON_STATS" :key="stat.key" class="season-card__row">
+                  <span class="season-card__label">{{ stat.label }}</span>
+                  <span class="season-card__value">{{ seasonValue(stat.key) }}</span>
+                </div>
+              </div>
+              <div class="season-card__photo">
+                <v-img v-if="playerCardPhoto(gameStatsLine)" :src="playerCardPhoto(gameStatsLine)" cover height="100%" />
+                <div v-else class="season-card__empty">Sin foto de tarjeta</div>
+              </div>
+            </div>
+          </v-card-text>
+          <!-- Cambiar / quitar la foto de la vista (perfil en Juego, tarjeta en Temporada) -->
+          <div v-if="gameStatsLine.player_id" class="d-flex align-center flex-wrap ga-2 px-4">
+            <v-btn
+              size="small"
+              variant="tonal"
+              class="text-none"
+              prepend-icon="mdi-camera"
+              :loading="gameStatsPhotoBusy"
+              @click="gameStatsPhotoInput?.click()"
+            >
+              {{ gameStatsCurrentPhoto ? 'Cambiar foto' : 'Subir foto' }}{{ gameStatsView === 'season' ? ' de tarjeta' : '' }}
+            </v-btn>
+            <v-btn
+              v-if="gameStatsCurrentPhoto"
+              size="small"
+              variant="text"
+              color="error"
+              class="text-capitalize"
+              :disabled="gameStatsPhotoBusy"
+              @click="removeGameStatsPhoto"
+            >
+              Quitar foto
+            </v-btn>
+            <input ref="gameStatsPhotoInput" type="file" accept="image/*" hidden @change="pickGameStatsPhoto" />
+          </div>
           <v-card-actions class="pa-4 pt-0 justify-end">
             <v-btn color="black" variant="flat" class="text-capitalize rounded-pill px-5 font-weight-bold" @click="gameStatsDialog = false">Listo</v-btn>
           </v-card-actions>
@@ -1236,6 +1286,8 @@ import { formatDate, formatTime } from '@/utils/dates'
 import { downloadFile } from '@/utils/download'
 import { getErrorMessage } from '@/utils/errors'
 import { useNotificationsStore } from '@/stores/notifications'
+import { usePlayersStore } from '@/stores/players'
+import axiosClient from '@/axios'
 
 const props = defineProps({
   // Respuesta de GET /boxscore: { game, players, positions }
@@ -1677,12 +1729,20 @@ const innings = computed(() => lineScore.value.away.length)
 const teamOf = side => side === 'away' ? game.value.away_team : game.value.home_team
 const teamIdOf = side => side === 'away' ? game.value.away_team_id : game.value.home_team_id
 
+// Fotos cambiadas desde Game Stats ("photo-{id}" / "card-{id}" => URL o null) hasta que llegue el box score de nuevo
+const photoOverrides = ref({})
+const overriddenPhoto = (kind, id, url) => {
+  const key = `${kind}-${id}`
+  return key in photoOverrides.value ? photoOverrides.value[key] : url || null
+}
+
 // Jugadores como "Apellidos Nombres" (apellido paterno, materno y nombres), ordenados por apellidos
 const players = computed(() => (props.boxscore?.players || [])
   .map(player => ({
     id: player.id,
     name: [player.last_name, player.second_last_name, player.first_name].filter(Boolean).join(' '),
-    photo_url: player.photo_url || null
+    photo_url: overriddenPhoto('photo', player.id, player.photo_url),
+    card_photo_url: overriddenPhoto('card', player.id, player.card_photo_url)
   }))
   .sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' })))
 
@@ -2173,6 +2233,7 @@ const playLabel = (play) => {
 }
 
 const playerPhoto = line => (line?.player_id && players.value.find(player => player.id === line.player_id)?.photo_url) || null
+const playerCardPhoto = line => (line?.player_id && players.value.find(player => player.id === line.player_id)?.card_photo_url) || null
 const playerName = line => players.value.find(player => player.id === line.player_id)?.name
   || line.placeholder
   || savedPlaceholder(SIDES.find(side => batting.value[side].includes(line)) || battingSide.value, line)
@@ -2917,7 +2978,94 @@ const gameStatsLine = ref(null)
 const openGameStats = (line) => {
   gameStatsLine.value = line
   gameStatsDialog.value = true
+  if (gameStatsView.value === 'season') loadSeasonStats()
 }
+const gameStatsSide = computed(() => SIDES.find(item => batting.value[item].includes(gameStatsLine.value)) || null)
+const gameStatsTeam = computed(() => (gameStatsSide.value && teamOf(gameStatsSide.value)?.name) || '')
+
+// Vista: 'game' (partido, foto de perfil) o 'season' (tarjeta de temporada, foto de tarjeta), como en The Perfect Boxscore
+const gameStatsView = ref('game')
+const SEASON_STATS = [
+  { key: 'g', label: 'Juegos' },
+  { key: 'avg', label: 'AVG' },
+  { key: 'hr', label: 'Home Runs' },
+  { key: 'rbi', label: 'Impulsadas' },
+  { key: 'r', label: 'Anotadas' }
+]
+// Bateo de la temporada (GET /tournaments/{id}/stats/batting): renglones por jugador y equipo
+const seasonRows = ref([])
+const seasonLoading = ref(false)
+const seasonError = ref('')
+const loadSeasonStats = async () => {
+  if (!game.value?.tournament_id) return
+  seasonLoading.value = true
+  seasonError.value = ''
+  try {
+    const response = await axiosClient.get(`/tournaments/${game.value.tournament_id}/stats/batting`)
+    seasonRows.value = response.data.players || []
+  } catch (error) {
+    seasonError.value = getErrorMessage(error, 'No se pudieron cargar las estadísticas de la temporada.')
+  } finally {
+    seasonLoading.value = false
+  }
+}
+watch(gameStatsView, view => { if (view === 'season' && gameStatsDialog.value) loadSeasonStats() })
+// El box score se actualizó (guardado o desde la app): la temporada también
+watch(() => props.boxscore, () => {
+  photoOverrides.value = {}
+  if (gameStatsDialog.value && gameStatsView.value === 'season') loadSeasonStats()
+})
+// Temporada del jugador: suma de sus renglones (uno por equipo con el que jugó)
+const seasonLine = computed(() => {
+  const id = gameStatsLine.value?.player_id
+  const rows = id ? seasonRows.value.filter(row => row.player_id === id) : []
+  if (!rows.length) return null
+  const total = key => rows.reduce((sum, row) => sum + (Number(row[key]) || 0), 0)
+  const ab = total('ab')
+  return { g: total('g'), hr: total('hr'), rbi: total('rbi'), r: total('r'), avg: ab ? total('h') / ab : null }
+})
+const seasonValue = (key) => {
+  const line = seasonLine.value
+  if (key === 'avg') return line?.avg == null ? '—' : line.avg.toFixed(3).replace(/^0/, '')
+  return line ? line[key] : seasonLoading.value ? '…' : 0
+}
+
+// Foto de la vista: de perfil (Juego) o de tarjeta (Temporada)
+const playersStore = usePlayersStore()
+const gameStatsPhotoInput = ref(null)
+const gameStatsPhotoBusy = ref(false)
+const MAX_GAME_STATS_PHOTO_MB = 15
+const gameStatsCurrentPhoto = computed(() => gameStatsView.value === 'season'
+  ? playerCardPhoto(gameStatsLine.value)
+  : playerPhoto(gameStatsLine.value))
+const saveGameStatsPhoto = async (file) => {
+  const id = gameStatsLine.value?.player_id
+  if (!id) return
+  const card = gameStatsView.value === 'season'
+  gameStatsPhotoBusy.value = true
+  try {
+    const player = file
+      ? await (card ? playersStore.uploadCardPhoto(id, file) : playersStore.uploadPhoto(id, file))
+      : await (card ? playersStore.deleteCardPhoto(id) : playersStore.deletePhoto(id))
+    photoOverrides.value = {
+      ...photoOverrides.value,
+      [`${card ? 'card' : 'photo'}-${id}`]: (card ? player?.card_photo_url : player?.photo_url) || null
+    }
+  } catch (error) {
+    notify.error(getErrorMessage(error, 'No se pudo guardar la foto.'))
+  } finally {
+    gameStatsPhotoBusy.value = false
+  }
+}
+const pickGameStatsPhoto = (event) => {
+  const file = event.target.files?.[0]
+  event.target.value = ''
+  if (!file) return
+  if (!file.type.startsWith('image/')) return notify.error('El archivo no es una imagen.')
+  if (file.size > MAX_GAME_STATS_PHOTO_MB * 1024 * 1024) return notify.error(`La foto pesa más de ${MAX_GAME_STATS_PHOTO_MB} MB.`)
+  saveGameStatsPhoto(file)
+}
+const removeGameStatsPhoto = () => saveGameStatsPhoto(null)
 const initials = name => String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0].toUpperCase()).join('')
 // Posición · Turno N · equipo
 const gameStatsInfo = computed(() => {
@@ -3511,6 +3659,95 @@ defineExpose({ isDirty, flushChange })
 .game-stats-table td {
   text-align: center;
   min-width: 40px;
+}
+
+/* Tarjeta de temporada (Game Stats, vista Temporada): estadísticas a la izquierda, foto de tarjeta a la derecha */
+.season-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 240px;
+  min-height: 336px;
+  border-radius: 14px;
+  overflow: hidden;
+  color: #fff;
+  background: linear-gradient(135deg, #0b2a6f 0%, #1846b8 60%, #2563eb 100%);
+}
+
+.season-card__stats {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px 16px 18px 20px;
+}
+
+.season-card__kicker {
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+
+.season-card__name {
+  font-size: 1.6rem;
+  font-weight: 900;
+  font-style: italic;
+  line-height: 1.05;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+  border-bottom: 3px solid #e53935;
+  padding-bottom: 8px;
+}
+
+.season-card__note {
+  font-size: 0.8rem;
+  opacity: 0.85;
+}
+
+.season-card__row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.season-card__label {
+  width: 104px;
+  text-align: right;
+  font-weight: 800;
+  font-style: italic;
+  text-transform: uppercase;
+  font-size: 0.85rem;
+}
+
+.season-card__value {
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.season-card__photo {
+  position: relative;
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.season-card__empty {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  opacity: 0.75;
+}
+
+@media (max-width: 600px) {
+  .season-card {
+    grid-template-columns: 1fr;
+  }
+
+  .season-card__photo {
+    height: 280px;
+  }
 }
 
 /* Casilla que no se usó en una entrada ya cerrada */

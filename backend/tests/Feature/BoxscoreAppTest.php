@@ -248,6 +248,63 @@ class BoxscoreAppTest extends TestCase
         $this->assertSame([], Storage::disk('public')->files('players'));
     }
 
+    public function test_foto_de_tarjeta_aparte_de_la_de_perfil(): void
+    {
+        Storage::fake('public');
+        $owner = $this->user();
+        $token = $this->login();
+        $game = $this->seedGame($owner->id);
+        $herrera = DB::table('players')->where('first_name', 'Jesús')->value('id');
+        $upload = fn (string $route, string $name) => $this->withHeaders($this->auth($token))
+            ->post("/api/boxscore/players/$herrera/$route", ['photo' => UploadedFile::fake()->image($name, 900, 1200)])
+            ->assertOk();
+
+        $upload('photo', 'perfil.jpg');
+        $url = $upload('card-photo', 'tarjeta.jpg')->json('card_photo_url');
+        $upload('card-photo', 'otra.jpg');
+        $this->assertMatchesRegularExpression('#/storage/players/'.$herrera.'-card\.webp\?v=\d+$#', $url);
+        $files = Storage::disk('public')->files('players');
+        sort($files);
+        $this->assertSame(["players/$herrera-card.webp", "players/$herrera.webp"], $files);
+
+        // La captura web recibe las dos
+        $tid = DB::table('games')->where('id', $game)->value('tournament_id');
+        Sanctum::actingAs($owner);
+        $player = collect($this->getJson("/api/tournaments/$tid/games/$game/boxscore")->json('players'))
+            ->firstWhere('id', $herrera);
+        $this->assertStringContainsString("players/$herrera-card.webp", $player['card_photo_url']);
+        $this->assertStringContainsString("players/$herrera.webp", $player['photo_url']);
+        $this->app['auth']->forgetGuards();
+
+        // Quitar la de tarjeta no toca la de perfil
+        $this->withHeaders($this->auth($token))->deleteJson("/api/boxscore/players/$herrera/card-photo")
+            ->assertOk()->assertJsonPath('card_photo_url', null);
+        $this->assertSame(["players/$herrera.webp"], Storage::disk('public')->files('players'));
+        $this->assertNotNull(DB::table('players')->where('id', $herrera)->value('photo'));
+    }
+
+    public function test_estadisticas_de_temporada(): void
+    {
+        $owner = $this->user();
+        $token = $this->login();
+        $game = $this->seedGame($owner->id);
+        $tid = DB::table('games')->where('id', $game)->value('tournament_id');
+        $herrera = DB::table('players')->where('first_name', 'Jesús')->value('id');
+        DB::table('game_batting_lines')->where('player_id', $herrera)->update(['hr' => 1, 'rbi' => 2]);
+
+        $rows = collect($this->getJson("/api/boxscore/tournaments/$tid/stats/batting", $this->auth($token))
+            ->assertOk()->assertJsonPath('games', 1)->json('data'));
+        $this->assertSame(
+            ['player_id' => $herrera, 'team_id' => DB::table('games')->where('id', $game)->value('away_team_id'),
+             'g' => 1, 'ab' => 3, 'h' => 2, 'hr' => 1, 'rbi' => 2, 'r' => 1, 'avg' => 0.667],
+            $rows->firstWhere('player_id', $herrera));
+        $this->app['auth']->forgetGuards();
+
+        $this->user('Otro', 'otro@example.com');
+        $this->getJson("/api/boxscore/tournaments/$tid/stats/batting", $this->auth($this->login('otro@example.com')))
+            ->assertNotFound();
+    }
+
     public function test_foto_rechaza_jugador_de_otro_usuario_y_archivo_que_no_es_imagen(): void
     {
         Storage::fake('public');

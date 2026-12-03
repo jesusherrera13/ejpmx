@@ -44,6 +44,9 @@ Route::prefix('boxscore')->middleware('boxscore.client')->group(function () {
         Route::put('/games/{game}', [BoxscoreAppController::class, 'save'])->whereNumber('game')->middleware('throttle:60,1');
         Route::post('/players/{player}/photo', [BoxscoreAppController::class, 'savePhoto'])->whereNumber('player')->middleware('throttle:30,1');
         Route::delete('/players/{player}/photo', [BoxscoreAppController::class, 'deletePhoto'])->whereNumber('player');
+        Route::post('/players/{player}/card-photo', [BoxscoreAppController::class, 'saveCardPhoto'])->whereNumber('player')->middleware('throttle:30,1');
+        Route::delete('/players/{player}/card-photo', [BoxscoreAppController::class, 'deleteCardPhoto'])->whereNumber('player');
+        Route::get('/tournaments/{tournament}/stats/batting', [BoxscoreAppController::class, 'battingStats'])->whereNumber('tournament');
     });
 });
 
@@ -90,6 +93,8 @@ Route::group(['middleware' => ['auth:sanctum']], function() {
     Route::post('/players/import/preview', [PlayerController::class, 'previewImport']);
     Route::post('/players/{player}/photo', [PlayerController::class, 'savePhoto'])->whereNumber('player');
     Route::delete('/players/{player}/photo', [PlayerController::class, 'deletePhoto'])->whereNumber('player');
+    Route::post('/players/{player}/card-photo', [PlayerController::class, 'saveCardPhoto'])->whereNumber('player');
+    Route::delete('/players/{player}/card-photo', [PlayerController::class, 'deleteCardPhoto'])->whereNumber('player');
     Route::apiResource('/players', PlayerController::class);
 
     // FIELDING POSITION (catálogo de posiciones del roster)
