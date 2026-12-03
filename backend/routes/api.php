@@ -27,6 +27,22 @@ use App\Http\Controllers\BoxscoreController;
 use App\Http\Controllers\BoxscorePdfController;
 use App\Http\Controllers\GameController;
 use App\Http\Controllers\GlossaryPdfController;
+use App\Http\Controllers\BoxscoreAppController;
+
+// The Perfect Boxscore (app de escritorio): se identifica con el encabezado X-Client
+// (config/boxscore.php) y usa tokens con la habilidad "boxscore". Sólo lectura.
+Route::prefix('boxscore')->middleware('boxscore.client')->group(function () {
+    Route::post('/login', [BoxscoreAppController::class, 'login'])->middleware('throttle:10,1');
+
+    Route::middleware(['auth:sanctum', 'abilities:boxscore'])->group(function () {
+        Route::get('/me', [BoxscoreAppController::class, 'me']);
+        Route::post('/logout', [BoxscoreAppController::class, 'logout']);
+        Route::get('/tournaments', [BoxscoreAppController::class, 'tournaments']);
+        Route::get('/tournaments/{tournament}/games', [BoxscoreAppController::class, 'games'])->whereNumber('tournament');
+        Route::get('/tournaments/{tournament}/rosters', [BoxscoreAppController::class, 'rosters'])->whereNumber('tournament');
+        Route::get('/games/{game}', [BoxscoreAppController::class, 'game'])->whereNumber('game');
+    });
+});
 
 Route::post('/login', [AuthController::class, 'login']);
 Route::post('/register', [AuthController::class, 'register']);
