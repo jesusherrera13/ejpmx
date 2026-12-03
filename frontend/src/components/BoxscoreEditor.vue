@@ -1738,11 +1738,15 @@ const newPitcher = (data = {}) => ({
   balks: data.balks ?? 0
 })
 
-// Carga el box score guardado cada vez que llega uno nuevo
+// Carga el box score guardado cada vez que llega uno nuevo. Si es el mismo partido (actualización automática con lo
+// guardado desde The Perfect Boxscore) se queda en el equipo que se estaba viendo
+let loadedGameId = null
 watch(() => props.boxscore, (data) => {
   ready.value = false
   if (!data) return
   const current = data.game
+  const sameGame = loadedGameId === current.id
+  loadedGameId = current.id
   mode.value = current.boxscore_mode || 'score'
   totals.value = {
     away: { r: current.away_score ?? 0, h: current.away_hits ?? 0, e: current.away_errors ?? 0, lob: current.away_lob ?? 0 },
@@ -1774,7 +1778,7 @@ watch(() => props.boxscore, (data) => {
     for (const side of SIDES) ensureStarter(side)
   }
   resetHistory()
-  battingSide.value = 'away'
+  if (!sameGame) battingSide.value = 'away'
   closedInnings.value = { away: [], home: [] }
   turnIndex.value = null
   ready.value = true

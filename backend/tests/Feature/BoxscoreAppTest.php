@@ -6,6 +6,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -192,6 +193,23 @@ class BoxscoreAppTest extends TestCase
                  'plate_appearances' => [['inning' => 1, 'result' => 'HR', 'rbi' => 2, 'bases' => 4, 'scored' => true]]],
             ],
         ], $override);
+    }
+
+    /**
+     * La web se actualiza sola (cada 10 s) comparando el box score del servidor con el último que conoce; tras guardar,
+     * lo que responde el PUT tiene que ser idéntico a volver a consultarlo para no recargar lo propio.
+     */
+    public function test_la_respuesta_de_guardar_es_igual_a_volver_a_consultar(): void
+    {
+        $owner = $this->user();
+        $game = $this->seedGame($owner->id);
+        $tid = DB::table('games')->where('id', $game)->value('tournament_id');
+        Sanctum::actingAs($owner);
+
+        $saved = $this->putJson("/api/tournaments/$tid/games/$game/boxscore",
+            ['mode' => 'scorecard'] + $this->scorecardPayload($game))->assertOk()->json();
+
+        $this->assertSame($saved, $this->getJson("/api/tournaments/$tid/games/$game/boxscore")->assertOk()->json());
     }
 
     public function test_guarda_el_scorecard_de_la_app_y_lo_devuelve_por_turno(): void
