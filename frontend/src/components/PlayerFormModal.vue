@@ -18,6 +18,57 @@
           <v-container class="pa-0">
             <v-row density="comfortable">
               
+              <!-- Foto de perfil (también la sube The Perfect Boxscore desde Game Stats) -->
+              <v-col cols="12" class="d-flex align-center ga-4 pb-4">
+                <v-img
+                  v-if="photoPreview"
+                  :src="photoPreview"
+                  width="90"
+                  height="110"
+                  cover
+                  class="rounded-lg flex-grow-0 player-photo"
+                />
+                <v-avatar v-else size="90" color="grey-lighten-2" class="text-h5 font-weight-black text-grey-darken-2">
+                  {{ initials || '?' }}
+                </v-avatar>
+                <div>
+                  <div class="text-subtitle-2 font-weight-bold text-grey-darken-3 mb-2">Foto de perfil</div>
+                  <div class="d-flex flex-wrap ga-2">
+                    <v-btn
+                      variant="outlined"
+                      size="small"
+                      class="text-capitalize rounded-pill"
+                      prepend-icon="mdi-camera-outline"
+                      :disabled="loading"
+                      @click="photoInput?.click()"
+                    >
+                      {{ photoPreview ? 'Cambiar foto' : 'Subir foto' }}
+                    </v-btn>
+                    <v-btn
+                      v-if="photoPreview"
+                      variant="text"
+                      size="small"
+                      color="error"
+                      class="text-capitalize rounded-pill"
+                      prepend-icon="mdi-delete-outline"
+                      :disabled="loading"
+                      @click="clearPhoto"
+                    >
+                      Quitar foto
+                    </v-btn>
+                  </div>
+                  <div class="text-caption text-grey-darken-1 mt-1">JPG, PNG o WebP de hasta 15 MB. Se recorta vertical.</div>
+                  <div v-if="photoError" class="text-caption text-error mt-1">{{ photoError }}</div>
+                  <input
+                    ref="photoInput"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/bmp,image/gif"
+                    class="d-none"
+                    @change="pickPhoto"
+                  />
+                </div>
+              </v-col>
+
               <!-- First Name -->
               <v-col cols="12" sm="12">
                 <v-text-field
@@ -124,7 +175,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
 
 const props = defineProps({
   modelValue: Boolean,
@@ -151,6 +202,60 @@ const formData = ref({ ...defaultForm })
 
 const isEditing = computed(() => !!formData.value.id)
 
+// ---------- FOTO DE PERFIL ----------
+// La foto elegida se sube al guardar (después de los datos del jugador); "Quitar foto" la borra al guardar
+const MAX_PHOTO_MB = 15
+const photoInput = ref(null)
+const photoFile = ref(null)
+const photoObjectUrl = ref('')
+const removePhoto = ref(false)
+const photoError = ref('')
+const savedPhotoUrl = ref(null)
+
+const photoPreview = computed(() => photoObjectUrl.value || (removePhoto.value ? null : savedPhotoUrl.value))
+const initials = computed(() => [formData.value.first_name, formData.value.last_name]
+  .map(word => String(word || '').trim()[0] || '').join('').toUpperCase())
+
+const releasePreview = () => {
+  if (photoObjectUrl.value) URL.revokeObjectURL(photoObjectUrl.value)
+  photoObjectUrl.value = ''
+}
+
+const resetPhoto = (url = null) => {
+  releasePreview()
+  photoFile.value = null
+  removePhoto.value = false
+  photoError.value = ''
+  savedPhotoUrl.value = url
+}
+
+const pickPhoto = (event) => {
+  const file = event.target.files?.[0]
+  event.target.value = '' // permite volver a elegir el mismo archivo
+  if (!file) return
+  if (!file.type.startsWith('image/')) {
+    photoError.value = 'El archivo no es una imagen.'
+    return
+  }
+  if (file.size > MAX_PHOTO_MB * 1024 * 1024) {
+    photoError.value = `La foto pesa más de ${MAX_PHOTO_MB} MB.`
+    return
+  }
+  releasePreview()
+  photoError.value = ''
+  photoFile.value = file
+  removePhoto.value = false
+  photoObjectUrl.value = URL.createObjectURL(file)
+}
+
+const clearPhoto = () => {
+  releasePreview()
+  photoFile.value = null
+  removePhoto.value = !!savedPhotoUrl.value
+}
+
+onBeforeUnmount(releasePreview)
+
 const dialog = computed({
   get: () => props.modelValue,
   set: (val) => emit('update:modelValue', val)
@@ -170,8 +275,10 @@ watch(
         curp: newPlayer.curp ? newPlayer.curp.toUpperCase() : '',
         is_active: newPlayer.is_active ?? true
       }
+      resetPhoto(newPlayer.photo_url ?? null)
     } else {
       formData.value = { ...defaultForm }
+      resetPhoto()
     }
   },
   { immediate: true, deep: true }
@@ -180,6 +287,7 @@ watch(
 const closeModal = () => {
   dialog.value = false
   formData.value = { ...defaultForm }
+  resetPhoto()
   if (formRef.value) formRef.value.resetValidation()
 }
 
@@ -210,6 +318,19 @@ const handleSubmit = async () => {
     payload.second_last_name = null;
   }
 
-  emit('save', { data: payload, isEditing: isEditing.value, closeModal })
+  emit('save', {
+    data: payload,
+    isEditing: isEditing.value,
+    closeModal,
+    photoFile: photoFile.value,
+    removePhoto: removePhoto.value
+  })
 }
 </script>
+
+<style scoped>
+.player-photo {
+  border: 3px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+</style>

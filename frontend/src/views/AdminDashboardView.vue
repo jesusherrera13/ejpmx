@@ -1396,12 +1396,19 @@ const handleSaveTournament = async ({ data, isEditing, closeModal }) => {
 }
 
 // GUARDAR JUGADORES
-const handleSavePlayer = async ({ data, isEditing, closeModal }) => {
+const handleSavePlayer = async ({ data, isEditing, closeModal, photoFile, removePhoto }) => {
   try {
+    let playerId = data.id
     if (isEditing) {
       await playersStore.updatePlayer(data.id, data)
     } else {
-      await playersStore.createPlayer(data)
+      playerId = (await playersStore.createPlayer(data))?.id
+    }
+    // Foto de perfil: se sube (o quita) después de guardar los datos del jugador
+    if (playerId && photoFile) {
+      await playersStore.uploadPhoto(playerId, photoFile)
+    } else if (playerId && removePhoto) {
+      await playersStore.deletePhoto(playerId)
     }
     closeModal()
     totalItems.value = playersStore.players.length

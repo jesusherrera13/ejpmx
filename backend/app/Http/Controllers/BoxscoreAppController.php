@@ -9,12 +9,11 @@ use App\Models\Player;
 use App\Models\Team;
 use App\Models\Tournament;
 use App\Models\User;
-use App\Services\ImageOptimizer;
+use App\Services\PlayerPhoto;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * API de la app de escritorio The Perfect Boxscore (/api/boxscore/*).
@@ -211,38 +210,22 @@ class BoxscoreAppController extends Controller
     }
 
     // ------------------------------------------------------------- fotos
-    // Tamaño de la foto: vertical como en la ventana Game Stats de la app (180×220)
-    private const PHOTO_WIDTH = 540;
-
-    private const PHOTO_HEIGHT = 660;
-
     /**
-     * Foto del jugador (ventana Game Stats de la app). Se guarda recortada al centro, en WebP; la anterior se borra.
+     * Foto del jugador (ventana Game Stats de la app). Ver PlayerPhoto.
      */
-    public function savePhoto(Request $request, Player $player, ImageOptimizer $optimizer): JsonResponse
+    public function savePhoto(Request $request, Player $player, PlayerPhoto $photos): JsonResponse
     {
         $this->ensureOwner($player);
-        $request->validate(['photo' => 'required|image|mimes:jpg,jpeg,png,webp,bmp,gif|max:15360'],
-            [], ['photo' => 'foto']);
-
-        $old = $player->photo;
-        $player->update(['photo' => $optimizer->storeCover(
-            $request->file('photo'), 'players', self::PHOTO_WIDTH, self::PHOTO_HEIGHT)]);
-        if ($old) {
-            Storage::disk('public')->delete($old);
-        }
+        $request->validate(['photo' => PlayerPhoto::RULE], [], ['photo' => 'foto']);
+        $photos->store($player, $request->file('photo'));
 
         return response()->json(['player_id' => $player->id, 'photo_url' => $player->photo_url]);
     }
 
-    public function deletePhoto(Player $player): JsonResponse
+    public function deletePhoto(Player $player, PlayerPhoto $photos): JsonResponse
     {
         $this->ensureOwner($player);
-
-        if ($player->photo) {
-            Storage::disk('public')->delete($player->photo);
-            $player->update(['photo' => null]);
-        }
+        $photos->delete($player);
 
         return response()->json(['player_id' => $player->id, 'photo_url' => null]);
     }
