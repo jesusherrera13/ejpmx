@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Controllers\Concerns\HandlesSpreadsheets;
 use App\Models\Player;
+use App\Services\PlayerPhoto;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -69,6 +70,22 @@ class PlayerController extends Controller
         $player->update($validated);
 
         return response()->json($player->load('user:id,name'));
+    }
+
+    // Foto de perfil (modal Editar Jugador). Ver PlayerPhoto.
+    public function savePhoto(Request $request, Player $player, PlayerPhoto $photos)
+    {
+        $this->ensureOwner($player);
+        $request->validate(['photo' => PlayerPhoto::RULE], [], ['photo' => 'foto']);
+
+        return response()->json($photos->store($player, $request->file('photo'))->load('user:id,name'));
+    }
+
+    public function deletePhoto(Player $player, PlayerPhoto $photos)
+    {
+        $this->ensureOwner($player);
+
+        return response()->json($photos->delete($player)->load('user:id,name'));
     }
 
     public function destroy(Player $player)

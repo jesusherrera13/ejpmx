@@ -45,7 +45,7 @@ export const usePlayersStore = defineStore('players', {
       try {
         const response = await axiosClient.post('/players/', playerData)
         this.players.unshift(response.data)
-        return true
+        return response.data
       } catch (err) {
         console.error('Error creating player:', err)
         throw err
@@ -69,6 +69,26 @@ export const usePlayersStore = defineStore('players', {
       } finally {
         this.loading = false
       }
+    },
+
+    // Foto de perfil (se guarda recortada a vertical en WebP); regresa el jugador con su photo_url
+    async uploadPhoto(id, file) {
+      const form = new FormData()
+      form.append('photo', file)
+      const response = await axiosClient.post(`/players/${id}/photo`, form)
+      this.replacePlayer(response.data)
+      return response.data
+    },
+
+    async deletePhoto(id) {
+      const response = await axiosClient.delete(`/players/${id}/photo`)
+      this.replacePlayer(response.data)
+      return response.data
+    },
+
+    replacePlayer(player) {
+      const index = this.players.findIndex(p => p.id === player.id)
+      if (index !== -1) this.players[index] = player
     },
 
     // Descarga la plantilla de Excel para la carga masiva

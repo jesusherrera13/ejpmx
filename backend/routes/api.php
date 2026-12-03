@@ -88,6 +88,8 @@ Route::group(['middleware' => ['auth:sanctum']], function() {
     Route::get('/players/template', [PlayerController::class, 'template']);
     Route::post('/players/import', [PlayerController::class, 'import']);
     Route::post('/players/import/preview', [PlayerController::class, 'previewImport']);
+    Route::post('/players/{player}/photo', [PlayerController::class, 'savePhoto'])->whereNumber('player');
+    Route::delete('/players/{player}/photo', [PlayerController::class, 'deletePhoto'])->whereNumber('player');
     Route::apiResource('/players', PlayerController::class);
 
     // FIELDING POSITION (catálogo de posiciones del roster)
