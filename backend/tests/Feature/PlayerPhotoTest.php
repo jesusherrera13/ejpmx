@@ -12,7 +12,8 @@ use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 /**
- * Foto de perfil del jugador desde el modal Editar Jugador (/api/players/{player}/photo).
+ * Foto de perfil del jugador desde el modal Editar Jugador (/api/players/{player}/photo): una sola por
+ * jugador (players/{id}.webp) y limpieza de las sobrantes (players:cleanup-photos).
  */
 class PlayerPhotoTest extends TestCase
 {
@@ -23,36 +24,124 @@ class PlayerPhotoTest extends TestCase
         return User::create(['name' => $email, 'email' => $email, 'password' => Hash::make('secreto123')]);
     }
 
-    public function test_sube_reemplaza_y_quita_la_foto_desde_el_modal(): void
+    private function player(User $owner, string $first = 'Christian'): Player
+    {
+        return Player::create(['user_id' => $owner->id, 'first_name' => $first, 'last_name' => 'Monroy']);
+    }
+
+    private function upload(Player $player, string $name = 'perfil.jpg')
+    {
+        return $this->post("/api/players/{$player->id}/photo",
+            ['photo' => UploadedFile::fake()->image($name, 1000, 800)], ['Accept' => 'application/json']);
+    }
+
+    public function test_una_sola_foto_por_jugador_que_se_sobrescribe_y_se_quita(): void
     {
         Storage::fake('public');
         $owner = $this->user('dueno@example.com');
-        $player = Player::create(['user_id' => $owner->id, 'first_name' => 'Christian', 'last_name' => 'Monroy']);
+        $player = $this->player($owner);
         Sanctum::actingAs($owner);
 
-        $response = $this->post("/api/players/{$player->id}/photo",
-            ['photo' => UploadedFile::fake()->image('perfil.jpg', 1000, 800)], ['Accept' => 'application/json'])
-            ->assertOk()->assertJsonPath('id', $player->id)->assertJsonPath('user.id', $owner->id);
-        $first = $player->fresh()->photo;
-        Storage::disk('public')->assertExists($first);
-        $this->assertStringEndsWith($first, $response->json('photo_url'));
+        $url = $this->upload($player)->assertOk()
+            ->assertJsonPath('id', $player->id)->assertJsonPath('user.id', $owner->id)->json('photo_url');
+        $this->assertSame("players/{$player->id}.webp", $player->fresh()->photo);
+        $this->assertMatchesRegularExpression('#/storage/players/'.$player->id.'\.webp\?v=\d+$#', $url);
 
         // El listado de jugadores trae la foto para abrir el modal con ella
-        $this->getJson('/api/players')->assertOk()->assertJsonPath('0.photo_url', $response->json('photo_url'));
+        $this->getJson('/api/players')->assertOk()->assertJsonPath('0.photo_url', $url);
 
-        $this->post("/api/players/{$player->id}/photo",
-            ['photo' => UploadedFile::fake()->image('otra.png', 300, 300)], ['Accept' => 'application/json'])->assertOk();
-        Storage::disk('public')->assertMissing($first);
+        // Cambiarla varias veces no deja archivos de más
+        $this->upload($player, 'otra.png')->assertOk();
+        $this->upload($player, 'tercera.webp')->assertOk();
+        $this->assertSame(["players/{$player->id}.webp"], Storage::disk('public')->files('players'));
 
         $this->deleteJson("/api/players/{$player->id}/photo")->assertOk()->assertJsonPath('photo_url', null);
         $this->assertNull($player->fresh()->photo);
+        $this->assertSame([], Storage::disk('public')->files('players'));
+    }
+
+    public function test_la_url_cambia_de_version_al_cambiar_la_foto(): void
+    {
+        Storage::fake('public');
+        $owner = $this->user('dueno@example.com');
+        $player = $this->player($owner);
+        Sanctum::actingAs($owner);
+
+        $first = $this->upload($player)->json('photo_url');
+        // Mismo archivo, versión distinta (fecha de modificación): el navegador no reusa la anterior
+        touch(Storage::disk('public')->path("players/{$player->id}.webp"), time() - 60);
+        $older = $player->fresh()->photo_url;
+        $second = $this->upload($player, 'otra.png')->json('photo_url');
+        $this->assertNotSame($older, $second);
+        $this->assertSame(strtok($first, '?'), strtok($second, '?'));
+    }
+
+    public function test_reemplazar_una_foto_con_nombre_viejo_la_borra(): void
+    {
+        Storage::fake('public');
+        $owner = $this->user('dueno@example.com');
+        $player = $this->player($owner);
+        Storage::disk('public')->put('players/AbCdEf123.webp', 'vieja');
+        $player->forceFill(['photo' => 'players/AbCdEf123.webp'])->save();
+        Sanctum::actingAs($owner);
+
+        $this->upload($player)->assertOk();
+        $this->assertSame(["players/{$player->id}.webp"], Storage::disk('public')->files('players'));
+    }
+
+    public function test_borrar_definitivamente_al_jugador_borra_su_foto(): void
+    {
+        Storage::fake('public');
+        $owner = $this->user('dueno@example.com');
+        $player = $this->player($owner);
+        Sanctum::actingAs($owner);
+        $this->upload($player)->assertOk();
+
+        $player->fresh()->delete();   // soft delete: la foto se conserva
+        Storage::disk('public')->assertExists("players/{$player->id}.webp");
+        Player::withTrashed()->find($player->id)->forceDelete();
+        $this->assertSame([], Storage::disk('public')->files('players'));
+        $this->assertNull(Player::withTrashed()->find($player->id));
+    }
+
+    public function test_comando_deja_una_foto_por_jugador_y_borra_las_sobrantes(): void
+    {
+        Storage::fake('public');
+        $disk = Storage::disk('public');
+        $owner = $this->user('dueno@example.com');
+        $legacy = $this->player($owner, 'Legado');
+        $current = $this->player($owner, 'Actual');
+        $gone = $this->player($owner, 'Perdida');
+        $disk->put('players/RandomLegado.webp', 'legado');
+        $disk->put("players/{$current->id}.webp", 'actual');
+        $disk->put('players/Reemplazada1.webp', 'sobra');
+        $disk->put('players/Reemplazada2.webp', 'sobra');
+        $legacy->forceFill(['photo' => 'players/RandomLegado.webp'])->save();
+        $current->forceFill(['photo' => "players/{$current->id}.webp"])->save();
+        $gone->forceFill(['photo' => 'players/NoExiste.webp'])->save();
+
+        // Simulación: no cambia nada
+        $this->artisan('players:cleanup-photos', ['--dry-run' => true])
+            ->expectsOutputToContain('[Simulación] 1 foto(s) pasadas a players/{id}.webp, 2 archivo(s) sobrante(s) por borrar, 1 jugador(es)')
+            ->assertSuccessful();
+        $this->assertCount(4, $disk->files('players'));
+
+        $this->artisan('players:cleanup-photos')->assertSuccessful();
+        $files = $disk->files('players');
+        sort($files);
+        $expected = ["players/{$current->id}.webp", "players/{$legacy->id}.webp"];
+        sort($expected);
+        $this->assertSame($expected, $files);
+        $this->assertSame('legado', $disk->get("players/{$legacy->id}.webp"));
+        $this->assertSame("players/{$legacy->id}.webp", $legacy->fresh()->photo);
+        $this->assertNull($gone->fresh()->photo);
     }
 
     public function test_rechaza_archivo_que_no_es_imagen_y_jugador_de_otro_usuario(): void
     {
         Storage::fake('public');
         $owner = $this->user('dueno@example.com');
-        $player = Player::create(['user_id' => $owner->id, 'first_name' => 'Christian', 'last_name' => 'Monroy']);
+        $player = $this->player($owner);
 
         Sanctum::actingAs($owner);
         $this->post("/api/players/{$player->id}/photo",
@@ -60,9 +149,7 @@ class PlayerPhotoTest extends TestCase
             ->assertStatus(422)->assertJsonValidationErrors('photo');
 
         Sanctum::actingAs($this->user('otro@example.com'));
-        $this->post("/api/players/{$player->id}/photo",
-            ['photo' => UploadedFile::fake()->image('perfil.jpg')], ['Accept' => 'application/json'])
-            ->assertNotFound();
+        $this->upload($player)->assertNotFound();
         $this->deleteJson("/api/players/{$player->id}/photo")->assertNotFound();
     }
 }
