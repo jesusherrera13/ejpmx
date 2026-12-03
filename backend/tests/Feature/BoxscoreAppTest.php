@@ -1,0 +1,180 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Spatie\Permission\Models\Role;
+use Tests\TestCase;
+
+/**
+ * API de la app de escritorio The Perfect Boxscore (/api/boxscore/*).
+ */
+class BoxscoreAppTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const CLIENT = ['X-Client' => 'the-perfect-boxscore'];
+
+    private function user(string $name = 'Anotador', string $email = 'anotador@example.com'): User
+    {
+        return User::create(['name' => $name, 'email' => $email, 'password' => Hash::make('secreto123')]);
+    }
+
+    private function login(string $email = 'anotador@example.com'): string
+    {
+        return $this->postJson('/api/boxscore/login',
+            ['usuario' => $email, 'password' => 'secreto123'], self::CLIENT)
+            ->assertOk()->json('token');
+    }
+
+    private function auth(string $token): array
+    {
+        return self::CLIENT + ['Authorization' => "Bearer $token"];
+    }
+
+    /** Torneo con un partido jugado: roster, lineup (titular, sustituto y provisional) y jugadas. */
+    private function seedGame(int $ownerId): int
+    {
+        $tid = DB::table('tournaments')->insertGetId(['user_id' => $ownerId, 'name' => 'Liga Invernal']);
+        $team = fn ($name, $abbr) => DB::table('teams')->insertGetId(
+            ['user_id' => $ownerId, 'name' => $name, 'short_name' => $name, 'abbreviation' => $abbr]);
+        $away = $team('Venados', 'VEN');
+        $home = $team('Tomateros', 'TOM');
+        $ttAway = DB::table('tournament_team')->insertGetId(['tournament_id' => $tid, 'team_id' => $away]);
+        $ttHome = DB::table('tournament_team')->insertGetId(['tournament_id' => $tid, 'team_id' => $home]);
+        $pos2b = DB::table('fielding_positions')->where('code', '2B')->value('id')
+            ?? DB::table('fielding_positions')->insertGetId(['code' => '2B', 'name' => 'Segunda base', 'name_en' => 'Second baseman']);
+        $player = fn ($first, $last) => DB::table('players')->insertGetId(
+            ['user_id' => $ownerId, 'first_name' => $first, 'last_name' => $last]);
+        $herrera = $player('Jesús', 'Herrera');
+        $franco = $player('Luis', 'Franco');
+        $mora = $player('Yobi', 'Mora');
+        foreach ([[$ttAway, $herrera, $pos2b], [$ttAway, $franco, null], [$ttHome, $mora, null]] as [$tt, $p, $pos]) {
+            DB::table('tournament_roster_players')->insert(
+                ['tournament_team_id' => $tt, 'tournament_id' => $tid, 'player_id' => $p, 'fielding_position_id' => $pos]);
+        }
+        $game = DB::table('games')->insertGetId([
+            'tournament_id' => $tid, 'round' => 1, 'matchday' => 1, 'series' => 1, 'series_game' => 1,
+            'game_number' => 1, 'home_team_id' => $home, 'away_team_id' => $away,
+            'scheduled_at' => '2026-11-05 19:00:00', 'home_score' => 2, 'away_score' => 3, 'away_errors' => 1,
+            'boxscore_mode' => 'scorecard',
+        ]);
+        $line = fn (array $data) => DB::table('game_batting_lines')->insertGetId(
+            ['game_id' => $game, 'team_id' => $away] + $data);
+        $line(['player_id' => $franco, 'batting_order' => 2, 'position' => 'SS', 'ab' => 4, 'h' => 1, 'so' => 2]);
+        $line(['player_id' => null, 'placeholder' => 'Emergente', 'batting_order' => 2, 'is_substitute' => 1,
+               'entered_inning' => 7, 'ab' => 1]);
+        $first = $line(['player_id' => $herrera, 'batting_order' => 1, 'position' => '2B',
+                        'pa' => 4, 'ab' => 3, 'h' => 2, 'r' => 1, 'bb' => 1]);
+        DB::table('game_plate_appearances')->insert(
+            ['game_batting_line_id' => $first, 'inning' => 1, 'sequence' => 1, 'result' => '1B',
+             'notation' => '9', 'bases' => 4, 'scored' => 1]);
+
+        return $game;
+    }
+
+    public function test_rechaza_clientes_que_no_son_boxscore(): void
+    {
+        $this->user();
+        $this->postJson('/api/boxscore/login', ['usuario' => 'anotador@example.com', 'password' => 'secreto123'])
+            ->assertStatus(403);
+    }
+
+    public function test_login_por_correo_o_nombre(): void
+    {
+        $this->user();
+        foreach (['anotador@example.com', 'Anotador'] as $usuario) {
+            $this->postJson('/api/boxscore/login', ['usuario' => $usuario, 'password' => 'secreto123'], self::CLIENT)
+                ->assertOk()
+                ->assertJsonPath('user.name', 'Anotador')
+                ->assertJsonStructure(['token', 'expires_at', 'user' => ['id', 'name', 'email']]);
+        }
+        $this->postJson('/api/boxscore/login', ['usuario' => 'Anotador', 'password' => 'otra'], self::CLIENT)
+            ->assertStatus(401);
+    }
+
+    public function test_token_sin_habilidad_boxscore_o_sin_token(): void
+    {
+        $limited = $this->user()->createToken('otra', ['team'])->plainTextToken;
+        $this->getJson('/api/boxscore/tournaments', $this->auth($limited))->assertStatus(403);
+        $this->app['auth']->forgetGuards();
+        $this->getJson('/api/boxscore/tournaments', self::CLIENT)->assertStatus(401);
+    }
+
+    public function test_torneos_partidos_rosters_y_partido(): void
+    {
+        $owner = $this->user();
+        $token = $this->login();
+        $game = $this->seedGame($owner->id);
+        DB::table('tournaments')->insert(['user_id' => $owner->id, 'name' => 'Inactivo', 'is_active' => 0]);
+        $tid = DB::table('games')->where('id', $game)->value('tournament_id');
+
+        $this->getJson('/api/boxscore/me', $this->auth($token))->assertJsonPath('user.name', 'Anotador');
+
+        $this->getJson('/api/boxscore/tournaments', $this->auth($token))
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'Liga Invernal');
+
+        $this->getJson("/api/boxscore/tournaments/$tid/games", $this->auth($token))
+            ->assertOk()
+            ->assertJsonPath('data.0.away_team.name', 'Venados')
+            ->assertJsonPath('data.0.home_team.name', 'Tomateros')
+            ->assertJsonPath('data.0.status_name', 'Final')
+            ->assertJsonPath('data.0.game_number', 1)
+            ->assertJsonPath('data.0.game_date', '2026-11-05 19:00');
+
+        $this->getJson("/api/boxscore/tournaments/$tid/rosters", $this->auth($token))
+            ->assertOk()->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.name', 'Venados')                    // orden de inscripción
+            ->assertJsonPath('data.0.players.0.name', 'Jesús Herrera')
+            ->assertJsonPath('data.0.players.0.position', '2B');
+
+        $this->getJson("/api/boxscore/games/$game", $this->auth($token))
+            ->assertOk()
+            ->assertJsonPath('data.away.team.name', 'Venados')
+            ->assertJsonPath('data.away_errors', 1)
+            ->assertJsonCount(2, 'data.away.roster')
+            ->assertJsonPath('data.away.batting.0.name', 'Jesús Herrera')  // ordenado por turno
+            ->assertJsonPath('data.away.batting.0.h', 2)
+            ->assertJsonPath('data.away.batting.0.plays.0.result', '1B')
+            ->assertJsonPath('data.away.batting.0.plays.0.scored', true)
+            ->assertJsonPath('data.away.batting.1.k', 2)                   // so -> k
+            ->assertJsonPath('data.away.batting.2.name', 'Emergente')      // sin jugador: provisional
+            ->assertJsonPath('data.away.batting.2.sub_order', 1)
+            ->assertJsonPath('data.away.batting.2.entered_inning', 7)
+            ->assertJsonCount(0, 'data.home.batting')
+            ->assertJsonPath('data.home.roster.0.name', 'Yobi Mora');
+    }
+
+    public function test_no_ve_lo_de_otro_usuario_salvo_administrador(): void
+    {
+        $this->user();
+        $otro = $this->user('Otro', 'otro@example.com');
+        $game = $this->seedGame($otro->id);
+        $tid = DB::table('games')->where('id', $game)->value('tournament_id');
+
+        $token = $this->login();
+        $this->getJson('/api/boxscore/tournaments', $this->auth($token))->assertJsonCount(0, 'data');
+        $this->getJson("/api/boxscore/tournaments/$tid/games", $this->auth($token))->assertStatus(404);
+        $this->getJson("/api/boxscore/games/$game", $this->auth($token))->assertStatus(404);
+        $this->app['auth']->forgetGuards();
+
+        $admin = $this->user('Admin', 'admin@example.com');
+        $admin->assignRole(Role::firstOrCreate(['name' => 'Administrador', 'guard_name' => 'web']));
+        $adminToken = $this->login('admin@example.com');
+        $this->getJson('/api/boxscore/tournaments', $this->auth($adminToken))->assertJsonCount(1, 'data');
+        $this->getJson("/api/boxscore/games/$game", $this->auth($adminToken))->assertOk();
+    }
+
+    public function test_logout_revoca_solo_el_token_de_la_app(): void
+    {
+        $user = $this->user();
+        $token = $this->login();
+        $user->createToken('auth_token');
+
+        $this->postJson('/api/boxscore/logout', [], $this->auth($token))->assertOk();
+        $this->assertSame(['auth_token'], $user->fresh()->tokens()->pluck('name')->all());
+    }
+}
