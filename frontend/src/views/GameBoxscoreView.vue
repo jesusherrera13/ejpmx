@@ -30,6 +30,15 @@
         </template>
       </div>
 
+      <!-- Actualización automática: cambios guardados desde otro lado (The Perfect Boxscore u otra pestaña) -->
+      <div
+        v-if="remoteUpdatedAt"
+        class="save-status text-white mr-3"
+        :title="`El box score se actualiza solo cada ${POLL_MS / 1000} segundos con lo que se guarde desde The Perfect Boxscore u otra pestaña`"
+      >
+        <v-icon icon="mdi-sync" size="16" class="mr-1" />Actualizado · {{ remoteUpdatedAt }}
+      </div>
+
       <v-btn
         variant="text"
         size="small"
@@ -114,8 +123,11 @@ const loadBoxscore = async () => {
   loadError.value = ''
   boxscoreData.value = null
   resetSaveQueue()
+  rememberServer(null)
+  remoteUpdatedAt.value = ''
   try {
     boxscoreData.value = await gamesStore.fetchBoxscore(props.id, props.gameId)
+    rememberServer(boxscoreData.value)
   } catch (error) {
     loadError.value = getErrorMessage(error, 'Ocurrió un error al cargar el box score')
   } finally {
@@ -147,6 +159,7 @@ const resetSaveQueue = () => {
 }
 
 const queueSave = (payload) => {
+  localEdits++
   pendingPayload = payload
   if (saveState.value !== 'saving') saveState.value = 'pending'
   clearTimeout(debounceTimer)
@@ -168,8 +181,10 @@ const sendPending = async () => {
   saveState.value = 'saving'
   inFlight = (async () => {
     try {
-      await gamesStore.saveBoxscore(props.id, props.gameId, payload, { reloadSchedule: false })
+      const saved = await gamesStore.saveBoxscore(props.id, props.gameId, payload, { reloadSchedule: false })
       lastSavedJson = json
+      // Lo que quedó en el servidor tras este guardado: la actualización automática no lo vuelve a cargar
+      rememberServer(saved)
       saveError.value = ''
       savedAt.value = new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
       saveState.value = pendingPayload ? 'pending' : 'saved'
@@ -207,6 +222,46 @@ const flushSaves = async () => {
 
 const hasUnsavedChanges = () => !!(pendingPayload || inFlight || debounceTimer || saveState.value === 'error' || editor.value?.isDirty?.())
 
+// ---------- ACTUALIZACIÓN AUTOMÁTICA ----------
+// The Perfect Boxscore (app de escritorio) guarda el mismo partido mientras se captura allá. Cada POLL_MS se vuelve a
+// pedir el box score y, si cambió en el servidor, se carga. Nunca encima de lo que se captura aquí: solo cuando no hay
+// nada pendiente de guardar, la pestaña está visible y no hay otro request en curso.
+const POLL_MS = 10000
+const remoteUpdatedAt = ref('')
+let lastServerJson = null // box score tal como está en el servidor (al cargar, al guardar o al actualizar)
+let localEdits = 0 // cambios capturados aquí: una consulta que empezó antes de alguno ya es vieja
+let pollTimer = null
+let polling = false
+
+function rememberServer (data) {
+  lastServerJson = data ? JSON.stringify(data) : null
+}
+
+const pollBoxscore = async () => {
+  if (polling || document.hidden || isLoading.value || leaving.value || !boxscoreData.value || hasUnsavedChanges()) return
+  polling = true
+  const [tournamentId, gameId, edits] = [props.id, props.gameId, localEdits]
+  try {
+    const data = await gamesStore.fetchBoxscore(tournamentId, gameId)
+    // Mientras llegaba pudo cambiarse de partido o capturarse algo aquí (aunque ya se haya guardado): no se pisa
+    if (tournamentId !== props.id || gameId !== props.gameId || edits !== localEdits || isLoading.value || hasUnsavedChanges()) return
+    const json = JSON.stringify(data)
+    if (json === lastServerJson) return
+    lastServerJson = json
+    boxscoreData.value = data
+    remoteUpdatedAt.value = new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  } catch {
+    // Sin red o error del servidor: se intenta de nuevo en el siguiente ciclo
+  } finally {
+    polling = false
+  }
+}
+
+// Al volver a la pestaña se actualiza de inmediato
+const onVisibilityChange = () => {
+  if (!document.hidden) pollBoxscore()
+}
+
 const goBack = async () => {
   leaving.value = true
   try {
@@ -234,10 +289,14 @@ const onBeforeUnload = (event) => {
 
 onMounted(() => {
   window.addEventListener('beforeunload', onBeforeUnload)
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  pollTimer = setInterval(pollBoxscore, POLL_MS)
   loadBoxscore()
 })
 onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', onBeforeUnload)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+  clearInterval(pollTimer)
   clearTimeout(debounceTimer)
 })
 
