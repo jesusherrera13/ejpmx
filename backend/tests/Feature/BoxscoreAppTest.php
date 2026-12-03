@@ -226,10 +226,9 @@ class BoxscoreAppTest extends TestCase
             ->post("/api/boxscore/players/$herrera/photo", ['photo' => UploadedFile::fake()->image('foto.jpg', 900, 1200)])
             ->assertOk()->json('photo_url');
         $path = DB::table('players')->where('id', $herrera)->value('photo');
-        $this->assertStringStartsWith('players/', $path);
-        $this->assertStringEndsWith('.webp', $path);
+        $this->assertSame("players/$herrera.webp", $path);   // una sola foto por jugador
         Storage::disk('public')->assertExists($path);
-        $this->assertStringEndsWith($path, $url);
+        $this->assertMatchesRegularExpression('#/storage/players/'.$herrera.'\.webp\?v=\d+$#', $url);
 
         // La captura web la recibe con los jugadores del partido
         $tid = DB::table('games')->where('id', $game)->value('tournament_id');
@@ -238,14 +237,15 @@ class BoxscoreAppTest extends TestCase
         $this->assertSame($url, $players->firstWhere('id', $herrera)['photo_url']);
         $this->app['auth']->forgetGuards();
 
-        // Otra foto reemplaza a la anterior (se borra) y "quitar" la deja en null
+        // Otra foto sobrescribe la anterior (mismo archivo) y "quitar" lo borra
         $this->withHeaders($this->auth($token))
             ->post("/api/boxscore/players/$herrera/photo", ['photo' => UploadedFile::fake()->image('otra.png', 400, 400)])
             ->assertOk();
-        Storage::disk('public')->assertMissing($path);
+        $this->assertSame(["players/$herrera.webp"], Storage::disk('public')->files('players'));
         $this->withHeaders($this->auth($token))->deleteJson("/api/boxscore/players/$herrera/photo")
             ->assertOk()->assertJsonPath('photo_url', null);
         $this->assertNull(DB::table('players')->where('id', $herrera)->value('photo'));
+        $this->assertSame([], Storage::disk('public')->files('players'));
     }
 
     public function test_foto_rechaza_jugador_de_otro_usuario_y_archivo_que_no_es_imagen(): void

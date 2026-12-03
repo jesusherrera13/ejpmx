@@ -40,16 +40,17 @@ class ImageOptimizer
 
     /**
      * Guarda la imagen recortada al centro a un tamaño fijo (p. ej. 800×1000 para formato
-     * vertical 4:5), en WebP, y regresa su ruta relativa.
+     * vertical 4:5), en WebP, y regresa su ruta relativa. Con $path se guarda (sobrescribe) en esa
+     * ruta en lugar de un nombre al azar dentro de $directory.
      */
-    public function storeCover(UploadedFile $file, string $directory, int $width, int $height, string $disk = 'public'): string
+    public function storeCover(UploadedFile $file, string $directory, int $width, int $height, string $disk = 'public', ?string $path = null): string
     {
         $manager = new ImageManager(new Driver);
 
         $image = $manager->read($file->getRealPath());
         $image->cover($width, $height);
 
-        $path = trim($directory, '/').'/'.Str::random(40).'.webp';
+        $path ??= trim($directory, '/').'/'.Str::random(40).'.webp';
         Storage::disk($disk)->put($path, (string) $image->toWebp(self::QUALITY));
 
         return $path;

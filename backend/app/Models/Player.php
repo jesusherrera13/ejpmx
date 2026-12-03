@@ -31,11 +31,30 @@ class Player extends Model
 
     protected $appends = ['photo_url'];
 
-    // Foto (la sube The Perfect Boxscore): URL pública o null
+    // Foto de perfil (ver PlayerPhoto): URL pública o null. El archivo siempre se llama igual, así que
+    // lleva su versión (?v=fecha de modificación) para que el navegador no muestre la anterior
     protected function photoUrl(): Attribute
     {
         return Attribute::make(
-            get: fn () => $this->photo ? url(Storage::url($this->photo)) : null,
+            get: function () {
+                if (! $this->photo) {
+                    return null;
+                }
+                $disk = Storage::disk('public');
+                try {
+                    $version = $disk->lastModified($this->photo);
+                } catch (\Throwable) {
+                    $version = null;
+                }
+
+                return url($disk->url($this->photo)).($version ? '?v='.$version : '');
+            },
         );
+    }
+
+    protected static function booted(): void
+    {
+        // Al borrar el jugador definitivamente se va también su foto
+        static::forceDeleted(fn (Player $player) => app(\App\Services\PlayerPhoto::class)->deleteFiles($player));
     }
 }
