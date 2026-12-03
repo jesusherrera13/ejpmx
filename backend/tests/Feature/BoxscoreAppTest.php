@@ -5,7 +5,9 @@ namespace Tests\Feature;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -210,6 +212,61 @@ class BoxscoreAppTest extends TestCase
             ['mode' => 'scorecard'] + $this->scorecardPayload($game))->assertOk()->json();
 
         $this->assertSame($saved, $this->getJson("/api/tournaments/$tid/games/$game/boxscore")->assertOk()->json());
+    }
+
+    public function test_sube_y_quita_la_foto_del_jugador(): void
+    {
+        Storage::fake('public');
+        $owner = $this->user();
+        $token = $this->login();
+        $game = $this->seedGame($owner->id);
+        $herrera = DB::table('players')->where('first_name', 'Jesús')->value('id');
+
+        $url = $this->withHeaders($this->auth($token))
+            ->post("/api/boxscore/players/$herrera/photo", ['photo' => UploadedFile::fake()->image('foto.jpg', 900, 1200)])
+            ->assertOk()->json('photo_url');
+        $path = DB::table('players')->where('id', $herrera)->value('photo');
+        $this->assertStringStartsWith('players/', $path);
+        $this->assertStringEndsWith('.webp', $path);
+        Storage::disk('public')->assertExists($path);
+        $this->assertStringEndsWith($path, $url);
+
+        // La captura web la recibe con los jugadores del partido
+        $tid = DB::table('games')->where('id', $game)->value('tournament_id');
+        Sanctum::actingAs($owner);
+        $players = collect($this->getJson("/api/tournaments/$tid/games/$game/boxscore")->assertOk()->json('players'));
+        $this->assertSame($url, $players->firstWhere('id', $herrera)['photo_url']);
+        $this->app['auth']->forgetGuards();
+
+        // Otra foto reemplaza a la anterior (se borra) y "quitar" la deja en null
+        $this->withHeaders($this->auth($token))
+            ->post("/api/boxscore/players/$herrera/photo", ['photo' => UploadedFile::fake()->image('otra.png', 400, 400)])
+            ->assertOk();
+        Storage::disk('public')->assertMissing($path);
+        $this->withHeaders($this->auth($token))->deleteJson("/api/boxscore/players/$herrera/photo")
+            ->assertOk()->assertJsonPath('photo_url', null);
+        $this->assertNull(DB::table('players')->where('id', $herrera)->value('photo'));
+    }
+
+    public function test_foto_rechaza_jugador_de_otro_usuario_y_archivo_que_no_es_imagen(): void
+    {
+        Storage::fake('public');
+        $owner = $this->user();
+        $this->seedGame($owner->id);
+        $herrera = DB::table('players')->where('first_name', 'Jesús')->value('id');
+        $this->user('Otro', 'otro@example.com');
+
+        $other = $this->login('otro@example.com');
+        $this->withHeaders($this->auth($other))
+            ->post("/api/boxscore/players/$herrera/photo", ['photo' => UploadedFile::fake()->image('foto.jpg')])
+            ->assertNotFound();
+        $this->app['auth']->forgetGuards();
+
+        $token = $this->login();
+        $this->app['auth']->forgetGuards();
+        $this->withHeaders($this->auth($token) + ['Accept' => 'application/json'])
+            ->post("/api/boxscore/players/$herrera/photo", ['photo' => UploadedFile::fake()->create('virus.exe', 10)])
+            ->assertStatus(422);
     }
 
     public function test_guarda_el_scorecard_de_la_app_y_lo_devuelve_por_turno(): void

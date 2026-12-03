@@ -1140,7 +1140,16 @@
             <v-btn icon="mdi-close" variant="text" density="comfortable" @click="gameStatsDialog = false" />
           </v-card-title>
           <v-card-text class="d-flex align-center ga-5">
-            <v-avatar size="96" color="grey-lighten-2" class="text-h5 font-weight-black text-grey-darken-2">
+            <!-- Foto que sube The Perfect Boxscore (vertical); sin foto, las iniciales -->
+            <v-img
+              v-if="playerPhoto(gameStatsLine)"
+              :src="playerPhoto(gameStatsLine)"
+              width="108"
+              height="132"
+              cover
+              class="rounded-lg flex-grow-0 game-stats-photo"
+            />
+            <v-avatar v-else size="96" color="grey-lighten-2" class="text-h5 font-weight-black text-grey-darken-2">
               {{ initials(playerName(gameStatsLine)) }}
             </v-avatar>
             <div class="flex-grow-1">
@@ -1672,7 +1681,8 @@ const teamIdOf = side => side === 'away' ? game.value.away_team_id : game.value.
 const players = computed(() => (props.boxscore?.players || [])
   .map(player => ({
     id: player.id,
-    name: [player.last_name, player.second_last_name, player.first_name].filter(Boolean).join(' ')
+    name: [player.last_name, player.second_last_name, player.first_name].filter(Boolean).join(' '),
+    photo_url: player.photo_url || null
   }))
   .sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' })))
 
@@ -2162,6 +2172,7 @@ const playLabel = (play) => {
   return play.notation
 }
 
+const playerPhoto = line => (line?.player_id && players.value.find(player => player.id === line.player_id)?.photo_url) || null
 const playerName = line => players.value.find(player => player.id === line.player_id)?.name
   || line.placeholder
   || savedPlaceholder(SIDES.find(side => batting.value[side].includes(line)) || battingSide.value, line)
@@ -3489,6 +3500,11 @@ defineExpose({ isDirty, flushChange })
   gap: 10px;
   font-size: 0.75rem;
   margin-top: 2px;
+}
+
+.game-stats-photo {
+  border: 3px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
 }
 
 .game-stats-table th,

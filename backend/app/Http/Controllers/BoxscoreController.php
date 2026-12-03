@@ -438,7 +438,7 @@ class BoxscoreController extends Controller
                 ->filter()->unique())
             ->orderBy('first_name')
             ->orderBy('last_name')
-            ->get(['id', 'first_name', 'last_name', 'second_last_name']);
+            ->get(['id', 'first_name', 'last_name', 'second_last_name', 'photo']);
 
         return [
             'game' => $game,
