@@ -42,6 +42,8 @@ Route::prefix('boxscore')->middleware('boxscore.client')->group(function () {
         Route::get('/tournaments/{tournament}/rosters', [BoxscoreAppController::class, 'rosters'])->whereNumber('tournament');
         Route::get('/games/{game}', [BoxscoreAppController::class, 'game'])->whereNumber('game');
         Route::put('/games/{game}', [BoxscoreAppController::class, 'save'])->whereNumber('game')->middleware('throttle:60,1');
+        Route::post('/players/{player}/photo', [BoxscoreAppController::class, 'savePhoto'])->whereNumber('player')->middleware('throttle:30,1');
+        Route::delete('/players/{player}/photo', [BoxscoreAppController::class, 'deletePhoto'])->whereNumber('player');
     });
 });
 
