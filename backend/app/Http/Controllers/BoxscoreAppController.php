@@ -18,10 +18,11 @@ use Illuminate\Support\Facades\Hash;
  * API de la app de escritorio The Perfect Boxscore (/api/boxscore/*).
  *
  * Login con usuario (correo o nombre) y contraseña → token de Sanctum con la habilidad
- * "boxscore". Con él la app lee torneos, partidos, rosters y el box score de cada partido.
+ * "boxscore". Con él la app lee torneos, partidos, rosters y el box score de cada partido,
+ * y guarda el scorecard que se captura en ella (lineup y jugadas).
  * Mismas reglas de visibilidad que la web: los administradores ven todo; el resto, lo suyo.
  *
- * Contrato propio y de sólo lectura para que los cambios de la web no rompan la app.
+ * Contrato propio para que los cambios de la web no rompan la app.
  */
 class BoxscoreAppController extends Controller
 {
@@ -127,16 +128,23 @@ class BoxscoreAppController extends Controller
         $rosters = $this->rosterPlayers($tournament, [$game->away_team_id, $game->home_team_id]);
 
         $side = function (Team $team) use ($game, $rosters) {
+            // batting_order del servidor = renglón (los cambios cuentan); la app usa turno (1-9)
+            // y número de cambio dentro del turno. El renglón va en "row" para corredores y DP.
+            $slot = 0;
             $subs = [];
             $batting = $game->battingLines->where('team_id', $team->id)->values()
-                ->map(function (GameBattingLine $l) use (&$subs) {
-                    $order = (int) $l->batting_order;
+                ->map(function (GameBattingLine $l) use (&$slot, &$subs) {
+                    $isSub = $l->is_substitute && $slot > 0;
+                    if (! $isSub) {
+                        $slot++;
+                    }
                     $line = [
                         'player_id' => $l->player_id,
                         'name' => $l->player ? $this->playerName($l->player) : (string) $l->placeholder,
                         'number' => null,
-                        'batting_order' => $order,
-                        'sub_order' => $l->is_substitute ? ($subs[$order] = ($subs[$order] ?? 0) + 1) : 0,
+                        'row' => (int) $l->batting_order,
+                        'batting_order' => $slot,
+                        'sub_order' => $isSub ? ($subs[$slot] = ($subs[$slot] ?? 0) + 1) : 0,
                         'entered_inning' => $l->entered_inning,
                         'position' => $l->position,
                         // so -> k: nombre que usa la app
@@ -157,7 +165,10 @@ class BoxscoreAppController extends Controller
                         'out_type' => $pa->out_type,
                         'out_notation' => $pa->out_notation,
                         'stolen_bases' => $pa->stolen_bases,
+                        'dp_runner_order' => $pa->dp_runner_order,
                         'dp_notation' => $pa->dp_notation,
+                        'runner_order' => $pa->runner_order,
+                        'runner_base' => $pa->runner_base,
                     ])->values();
 
                     return $line;
@@ -177,6 +188,24 @@ class BoxscoreAppController extends Controller
                 'home' => $side($game->homeTeam),
             ],
         ]);
+    }
+
+    /**
+     * Guarda el scorecard capturado en la app (lineup y jugadas de ambos equipos). Usa la misma
+     * validación y los mismos cálculos que la captura Scorecard de la web (BoxscoreController,
+     * modo "scorecard"): roster, jugadores repetidos, estadísticas, R, H y carreras por entrada.
+     * El lineup del partido se reemplaza completo; los lanzadores se conservan.
+     */
+    public function save(Request $request, Game $game): JsonResponse
+    {
+        $tournament = $game->tournament;
+        $this->ensureOwner($tournament);
+
+        $request->merge(['mode' => 'scorecard']);
+        $request->request->remove('pitching'); // la app aún no captura lanzadores
+        app(BoxscoreController::class)->update($request, $tournament, $game);
+
+        return $this->game($game->fresh());
     }
 
     // ------------------------------------------------------------- helpers

@@ -168,6 +168,77 @@ class BoxscoreAppTest extends TestCase
         $this->getJson("/api/boxscore/games/$game", $this->auth($adminToken))->assertOk();
     }
 
+    /** Scorecard como lo manda la app: titular + cambio en el turno 1, provisional en el 2. */
+    private function scorecardPayload(int $game, array $override = []): array
+    {
+        $g = DB::table('games')->find($game);
+        $herrera = DB::table('players')->where('first_name', 'Jesús')->value('id');
+        $franco = DB::table('players')->where('first_name', 'Luis')->value('id');
+
+        return array_replace([
+            'innings' => 9,
+            'away_score' => 0, 'home_score' => 0, 'away_hits' => 0, 'home_hits' => 0,
+            'away_errors' => 1, 'home_errors' => 0, 'away_lob' => 0, 'home_lob' => 0,
+            'batting' => [
+                ['team_id' => $g->away_team_id, 'player_id' => $herrera, 'position' => '2B', 'is_substitute' => false,
+                 'plate_appearances' => [
+                     ['inning' => 1, 'result' => '1B', 'notation' => '9', 'bases' => 1, 'scored' => false,
+                      'stolen_bases' => [2], 'runner_order' => 2, 'runner_base' => 1],
+                     ['inning' => 3, 'result' => 'KS'],
+                 ]],
+                ['team_id' => $g->away_team_id, 'player_id' => $franco, 'position' => 'PR', 'is_substitute' => true,
+                 'entered_inning' => 1, 'plate_appearances' => []],
+                ['team_id' => $g->away_team_id, 'player_id' => null, 'placeholder' => 'Bateador 2', 'is_substitute' => false,
+                 'plate_appearances' => [['inning' => 1, 'result' => 'HR', 'rbi' => 2, 'bases' => 4, 'scored' => true]]],
+            ],
+        ], $override);
+    }
+
+    public function test_guarda_el_scorecard_de_la_app_y_lo_devuelve_por_turno(): void
+    {
+        $owner = $this->user();
+        $token = $this->login();
+        $game = $this->seedGame($owner->id);
+
+        $this->putJson("/api/boxscore/games/$game", $this->scorecardPayload($game), $this->auth($token))
+            ->assertOk()
+            // Renglón 2 es el cambio del turno 1; el provisional es el turno 2
+            ->assertJsonPath('data.away.batting.0.name', 'Jesús Herrera')
+            ->assertJsonPath('data.away.batting.1.name', 'Luis Franco')
+            ->assertJsonPath('data.away.batting.1.batting_order', 1)
+            ->assertJsonPath('data.away.batting.1.sub_order', 1)
+            ->assertJsonPath('data.away.batting.1.row', 2)
+            ->assertJsonPath('data.away.batting.2.name', 'Bateador 2')
+            ->assertJsonPath('data.away.batting.2.batting_order', 2)
+            ->assertJsonPath('data.away.batting.0.plays.0.runner_order', 2)
+            ->assertJsonPath('data.away.batting.0.plays.0.stolen_bases', '2')
+            ->assertJsonPath('data.away.batting.0.plays.1.result', 'KS')
+            // R y H salen de los turnos, como en la web
+            ->assertJsonPath('data.away_runs', 1)          // el HR; el corredor emergente sigue en 1ra
+            ->assertJsonPath('data.away_errors', 1);
+
+        $this->assertSame('scorecard', DB::table('games')->where('id', $game)->value('boxscore_mode'));
+        $this->assertSame(0, DB::table('game_batting_lines')->where('game_id', $game)->where('player_id', null)
+            ->where('placeholder', 'Emergente')->count()); // el lineup anterior se reemplazó
+    }
+
+    public function test_guardar_rechaza_jugador_repetido_y_de_otro_usuario(): void
+    {
+        $owner = $this->user();
+        $token = $this->login();
+        $game = $this->seedGame($owner->id);
+        $payload = $this->scorecardPayload($game);
+        $payload['batting'][2]['player_id'] = $payload['batting'][0]['player_id']; // Herrera dos veces
+        $message = $this->putJson("/api/boxscore/games/$game", $payload, $this->auth($token))
+            ->assertStatus(422)->json('message');
+        $this->assertStringStartsWith('Un jugador aparece más de una vez en el lineup.', $message);
+
+        $otro = $this->user('Otro', 'otro@example.com');
+        $ajeno = $this->seedGame($otro->id);
+        $this->putJson("/api/boxscore/games/$ajeno", $this->scorecardPayload($ajeno), $this->auth($token))
+            ->assertStatus(404);
+    }
+
     public function test_logout_revoca_solo_el_token_de_la_app(): void
     {
         $user = $this->user();
