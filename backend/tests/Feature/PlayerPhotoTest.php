@@ -137,6 +137,40 @@ class PlayerPhotoTest extends TestCase
         $this->assertNull($gone->fresh()->photo);
     }
 
+    public function test_foto_de_tarjeta_desde_la_web_y_limpieza(): void
+    {
+        Storage::fake('public');
+        $disk = Storage::disk('public');
+        $owner = $this->user('dueno@example.com');
+        $player = $this->player($owner);
+        Sanctum::actingAs($owner);
+
+        $this->post("/api/players/{$player->id}/card-photo",
+            ['photo' => UploadedFile::fake()->image('tarjeta.jpg', 1000, 1400)], ['Accept' => 'application/json'])
+            ->assertOk()->assertJsonPath('photo_url', null);
+        $this->assertSame("players/{$player->id}-card.webp", $player->fresh()->card_photo);
+        $this->assertStringContainsString("players/{$player->id}-card.webp?v=", $player->fresh()->card_photo_url);
+
+        // La limpieza conserva la tarjeta y pasa una tarjeta con nombre viejo a su nombre fijo
+        $other = $this->player($owner, 'Otro');
+        $disk->put('players/TarjetaVieja.webp', 'vieja');
+        $other->forceFill(['card_photo' => 'players/TarjetaVieja.webp'])->save();
+        $this->artisan('players:cleanup-photos')->assertSuccessful();
+        $files = $disk->files('players');
+        sort($files);
+        $expected = ["players/{$player->id}-card.webp", "players/{$other->id}-card.webp"];
+        sort($expected);
+        $this->assertSame($expected, $files);
+
+        // Borrar definitivamente al jugador se lleva también la tarjeta
+        $player->forceDelete();
+        $this->assertSame(["players/{$other->id}-card.webp"], $disk->files('players'));
+
+        $this->deleteJson("/api/players/{$other->id}/card-photo")->assertOk();
+        $this->assertNull($other->fresh()->card_photo);
+        $this->assertSame([], $disk->files('players'));
+    }
+
     public function test_rechaza_archivo_que_no_es_imagen_y_jugador_de_otro_usuario(): void
     {
         Storage::fake('public');

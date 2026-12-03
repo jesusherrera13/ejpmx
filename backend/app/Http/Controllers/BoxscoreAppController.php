@@ -20,7 +20,8 @@ use Illuminate\Support\Facades\Hash;
  *
  * Login con usuario (correo o nombre) y contraseña → token de Sanctum con la habilidad
  * "boxscore". Con él la app lee torneos, partidos, rosters y el box score de cada partido,
- * y guarda el scorecard que se captura en ella (lineup y jugadas) y la foto de cada jugador.
+ * y guarda el scorecard que se captura en ella (lineup y jugadas) y las fotos de cada jugador (perfil y
+ * tarjeta); también da las estadísticas de bateo de la temporada.
  * Mismas reglas de visibilidad que la web: los administradores ven todo; el resto, lo suyo.
  *
  * Contrato propio para que los cambios de la web no rompan la app.
@@ -228,6 +229,53 @@ class BoxscoreAppController extends Controller
         $photos->delete($player);
 
         return response()->json(['player_id' => $player->id, 'photo_url' => null]);
+    }
+
+    /**
+     * Foto de la tarjeta de temporada (vista Temporada del Game Stats de la app). Ver PlayerPhoto.
+     */
+    public function saveCardPhoto(Request $request, Player $player, PlayerPhoto $photos): JsonResponse
+    {
+        $this->ensureOwner($player);
+        $request->validate(['photo' => PlayerPhoto::RULE], [], ['photo' => 'foto']);
+        $photos->store($player, $request->file('photo'), PlayerPhoto::CARD);
+
+        return response()->json(['player_id' => $player->id, 'card_photo_url' => $player->card_photo_url]);
+    }
+
+    public function deleteCardPhoto(Player $player, PlayerPhoto $photos): JsonResponse
+    {
+        $this->ensureOwner($player);
+        $photos->delete($player, PlayerPhoto::CARD);
+
+        return response()->json(['player_id' => $player->id, 'card_photo_url' => null]);
+    }
+
+    // ------------------------------------------------------------- temporada
+    /**
+     * Estadísticas de bateo de la temporada (vista Temporada del Game Stats): las mismas de la web
+     * (PlayerStatsController), por jugador y equipo, de los partidos con box score capturado hasta hoy.
+     */
+    public function battingStats(Request $request, Tournament $tournament): JsonResponse
+    {
+        $this->ensureOwner($tournament);
+        $stats = app(PlayerStatsController::class)->stats($request, $tournament);
+
+        return response()->json([
+            'date' => $stats['date'],
+            'games' => $stats['games'],
+            'data' => $stats['players']->map(fn (array $p) => [
+                'player_id' => (int) $p['player_id'],
+                'team_id' => (int) $p['team']['id'],
+                'g' => $p['g'],
+                'ab' => $p['ab'],
+                'h' => $p['h'],
+                'hr' => $p['hr'],
+                'rbi' => $p['rbi'],
+                'r' => $p['r'],
+                'avg' => $p['avg'],
+            ])->values(),
+        ]);
     }
 
     // ------------------------------------------------------------- helpers

@@ -29,32 +29,40 @@ class Player extends Model
         'is_active' => 'boolean',
     ];
 
-    protected $appends = ['photo_url'];
+    protected $appends = ['photo_url', 'card_photo_url'];
 
-    // Foto de perfil (ver PlayerPhoto): URL pública o null. El archivo siempre se llama igual, así que
-    // lleva su versión (?v=fecha de modificación) para que el navegador no muestre la anterior
+    // Foto de perfil (ver PlayerPhoto): URL pública o null
     protected function photoUrl(): Attribute
     {
-        return Attribute::make(
-            get: function () {
-                if (! $this->photo) {
-                    return null;
-                }
-                $disk = Storage::disk('public');
-                try {
-                    $version = $disk->lastModified($this->photo);
-                } catch (\Throwable) {
-                    $version = null;
-                }
+        return Attribute::make(get: fn () => self::publicUrl($this->photo));
+    }
 
-                return url($disk->url($this->photo)).($version ? '?v='.$version : '');
-            },
-        );
+    // Foto de la tarjeta de temporada (ver PlayerPhoto): URL pública o null
+    protected function cardPhotoUrl(): Attribute
+    {
+        return Attribute::make(get: fn () => self::publicUrl($this->card_photo));
+    }
+
+    // El archivo siempre se llama igual, así que la URL lleva su versión (?v=fecha de modificación)
+    // para que el navegador no muestre la foto anterior
+    private static function publicUrl(?string $path): ?string
+    {
+        if (! $path) {
+            return null;
+        }
+        $disk = Storage::disk('public');
+        try {
+            $version = $disk->lastModified($path);
+        } catch (\Throwable) {
+            $version = null;
+        }
+
+        return url($disk->url($path)).($version ? '?v='.$version : '');
     }
 
     protected static function booted(): void
     {
-        // Al borrar el jugador definitivamente se va también su foto
+        // Al borrar el jugador definitivamente se van también sus fotos
         static::forceDeleted(fn (Player $player) => app(\App\Services\PlayerPhoto::class)->deleteFiles($player));
     }
 }

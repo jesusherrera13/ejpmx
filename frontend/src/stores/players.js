@@ -86,6 +86,21 @@ export const usePlayersStore = defineStore('players', {
       return response.data
     },
 
+    // Foto de la tarjeta de temporada (Game Stats, vista Temporada); regresa el jugador con su card_photo_url
+    async uploadCardPhoto(id, file) {
+      const form = new FormData()
+      form.append('photo', file)
+      const response = await axiosClient.post(`/players/${id}/card-photo`, form)
+      this.replacePlayer(response.data)
+      return response.data
+    },
+
+    async deleteCardPhoto(id) {
+      const response = await axiosClient.delete(`/players/${id}/card-photo`)
+      this.replacePlayer(response.data)
+      return response.data
+    },
+
     replacePlayer(player) {
       const index = this.players.findIndex(p => p.id === player.id)
       if (index !== -1) this.players[index] = player
