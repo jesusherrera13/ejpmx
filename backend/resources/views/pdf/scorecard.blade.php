@@ -40,11 +40,19 @@
         .out { color: #c62828; font-size: 6.5px; }
         .stranded { color: #1565c0; font-size: 6px; }
         .steal { color: #7b3fb8; font-size: 6px; }
+        .pr { color: #1f5fbf; font-size: 6px; font-weight: bold; }
         .next { color: #92400e; font-size: 6.5px; font-weight: bold; }
         .entered { color: #94a3b8; font-weight: normal; font-size: 7px; }
         .totals td { background: #f1f5f9; font-weight: bold; text-align: center; }
         .lob-row td { background: #f8fafc; color: #64748b; text-align: center; }
         .label { text-align: right !important; padding-right: 6px !important; }
+        .pitching { margin-top: 10px; }
+        .pitching h3 { font-size: 10px; margin: 0 0 4px; }
+        .pitching table { width: 60%; }
+        .pitching th { background: #f8fafc; color: #475569; border: 1px solid #e2e8f0; padding: 3px 4px; }
+        .pitching td { border: 1px solid #e2e8f0; padding: 3px 4px; text-align: center; }
+        .pitching .player { text-align: left; font-weight: bold; width: 34%; }
+        .pitching .player.sub { font-weight: normal; padding-left: 10px; }
     </style>
 </head>
 <body>
@@ -124,6 +132,9 @@
                                         @if ($play['steals'])
                                             <div class="steal">{{ $play['steals'] }}</div>
                                         @endif
+                                        @if ($play['pr'])
+                                            <div class="pr">PR</div>
+                                        @endif
                                         @if ($play['out'])
                                             <div class="out">× {{ $play['out'] }}</div>
                                         @elseif ($play['stranded'])
@@ -159,6 +170,42 @@
                     </tr>
                 </tbody>
             </table>
+
+            {{-- Lanzadores del equipo: lo que recibieron de los turnos del equipo contrario --}}
+            @if ($card['pitching'])
+                <div class="pitching">
+                    <h3>Lanzadores</h3>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th class="player">Lanzador</th>
+                                @foreach ($card['pitching']['columns'] as $title)
+                                    <th>{{ $title }}</th>
+                                @endforeach
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($card['pitching']['rows'] as $row)
+                                <tr>
+                                    <td class="player {{ $row['relief'] ? 'sub' : '' }}">
+                                        {{ $row['relief'] ? '↳ ' : '' }}{{ $row['name'] }}
+                                        @if ($row['entered'])<span class="entered"> ({{ $row['entered'] }})</span>@endif
+                                    </td>
+                                    @foreach ($row['stats'] as $value)
+                                        <td>{{ $value }}</td>
+                                    @endforeach
+                                </tr>
+                            @endforeach
+                            <tr class="totals">
+                                <td class="label">Totales</td>
+                                @foreach ($card['pitching']['totals'] as $value)
+                                    <td>{{ $value }}</td>
+                                @endforeach
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            @endif
         </div>
     @endforeach
 </body>

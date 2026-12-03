@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Game;
 use App\Models\GameBattingLine;
+use App\Models\GamePitchingLine;
 use App\Models\GamePlateAppearance;
 use App\Models\Player;
 use App\Models\Tournament;
@@ -73,6 +74,20 @@ class BoxscoreController extends Controller
 
         if ($mode === 'scorecard') {
             $rules['innings'] = 'required|integer|min:1|max:30';
+            // Lanzadores (opcional: si no llega se conservan los guardados). Lo que sale del scorecard llega
+            // calculado de los turnos del equipo contrario; ER (null = igual a R), lanzamientos y balks, a mano
+            $rules += [
+                'pitching' => 'sometimes|array',
+                'pitching.*.team_id' => ['required', 'integer', Rule::in([$game->away_team_id, $game->home_team_id])],
+                'pitching.*.player_id' => ['nullable', 'required_without:pitching.*.placeholder', 'integer', Rule::in(Player::ownedBy($tournament->user_id)->pluck('id')->all())],
+                'pitching.*.placeholder' => 'nullable|string|max:40',
+                'pitching.*.entered_inning' => 'nullable|integer|min:1|max:30',
+                'pitching.*.entered_outs' => 'nullable|integer|min:0|max:2',
+                'pitching.*.er' => 'nullable|integer|min:0|max:999',
+            ];
+            foreach ([...GamePitchingLine::STATS, ...GamePitchingLine::MANUAL] as $column) {
+                $rules["pitching.*.{$column}"] = 'nullable|integer|min:0|max:999';
+            }
         }
 
         if (in_array($mode, ['batting', 'batting_full', 'scorecard'], true)) {
@@ -101,6 +116,8 @@ class BoxscoreController extends Controller
                 'batting.*.plate_appearances.*.stolen_bases.*' => ['integer', 'distinct', Rule::in(GamePlateAppearance::STEALABLE)],
                 'batting.*.plate_appearances.*.dp_runner_order' => 'nullable|integer|min:1|max:99',
                 'batting.*.plate_appearances.*.dp_notation' => 'nullable|string|max:20',
+                'batting.*.plate_appearances.*.runner_order' => 'nullable|integer|min:1|max:99',
+                'batting.*.plate_appearances.*.runner_base' => 'nullable|integer|min:1|max:3',
             ];
             foreach (GameBattingLine::STATS as $column) {
                 $rules["batting.*.{$column}"] = 'nullable|integer|min:0|max:99';
@@ -154,6 +171,48 @@ class BoxscoreController extends Controller
             }
         }
 
+        // Lanzadores: del roster de su equipo (o ya guardados en este partido); un jugador una sola vez por equipo.
+        // El abridor no lleva entrada; cada relevista, la entrada y los outs que había cuando entró
+        $pitchingLines = null;
+        if (isset($validated['pitching'])) {
+            $allowedPitchers = $this->rosters($tournament, $game);
+            foreach ($game->pitchingLines()->whereNotNull('player_id')->get(['team_id', 'player_id']) as $saved) {
+                $allowedPitchers[(int) $saved->team_id][] = (int) $saved->player_id;
+            }
+
+            $pitchingLines = [];
+            $pitchingOrder = [];
+            $seen = [];
+            foreach ($validated['pitching'] as $line) {
+                $teamId = (int) $line['team_id'];
+                $playerId = $line['player_id'] ?? null;
+                $team = $teamId === $game->away_team_id ? $game->awayTeam : $game->homeTeam;
+                if ($playerId && ! in_array((int) $playerId, $allowedPitchers[$teamId] ?? [], true)) {
+                    throw ValidationException::withMessages(['pitching' => "Hay lanzadores que no están en el roster de {$team->name}."]);
+                }
+                if ($playerId && isset($seen[$teamId][$playerId])) {
+                    throw ValidationException::withMessages(['pitching' => "Un lanzador aparece más de una vez en {$team->name}."]);
+                }
+                $seen[$teamId][$playerId] = true;
+
+                $pitchingOrder[$teamId] = ($pitchingOrder[$teamId] ?? 0) + 1;
+                $isStarter = $pitchingOrder[$teamId] === 1;
+                $row = [
+                    'team_id' => $teamId,
+                    'player_id' => $playerId,
+                    'placeholder' => $playerId ? null : $line['placeholder'],
+                    'pitching_order' => $pitchingOrder[$teamId],
+                    'entered_inning' => $isStarter ? null : ($line['entered_inning'] ?? null),
+                    'entered_outs' => $isStarter ? null : (int) ($line['entered_outs'] ?? 0),
+                    'er' => isset($line['er']) ? (int) $line['er'] : null,
+                ];
+                foreach ([...GamePitchingLine::STATS, ...GamePitchingLine::MANUAL] as $column) {
+                    $row[$column] = (int) ($line[$column] ?? 0);
+                }
+                $pitchingLines[] = $row;
+            }
+        }
+
         $score = collect($validated)->only([
             'away_score', 'home_score', 'away_hits', 'home_hits', 'away_errors', 'home_errors', 'away_lob', 'home_lob',
         ])->all();
@@ -185,6 +244,10 @@ class BoxscoreController extends Controller
                 };
                 // Out del corredor en un doble play: deja de estar en base (no anota ni queda LOB)
                 $dpNotation = $bases > 0 && $bases < 4 ? ($appearance['dp_notation'] ?? null) : null;
+                // Corredor emergente: entra en una base a la que llegó el bateador (sin home run, que no corre)
+                $runnerBase = (int) ($appearance['runner_base'] ?? 0);
+                $hasRunner = $appearance['result'] !== 'HR' && ! empty($appearance['runner_order'])
+                    && $runnerBase >= 1 && $runnerBase <= min($bases, 3);
 
                 $appearances[] = [
                     'inning' => $appearance['inning'],
@@ -203,6 +266,8 @@ class BoxscoreController extends Controller
                     // Solo el DP del bateador indica qué corredor fue el otro out
                     'dp_runner_order' => $appearance['result'] === 'DP' ? ($appearance['dp_runner_order'] ?? null) : null,
                     'dp_notation' => $outOnBase ? null : $dpNotation,
+                    'runner_order' => $hasRunner ? (int) $appearance['runner_order'] : null,
+                    'runner_base' => $hasRunner ? $runnerBase : null,
                 ];
             }
 
@@ -254,6 +319,32 @@ class BoxscoreController extends Controller
             }
         }
 
+        // Corredor emergente: la carrera, los robos posteriores y el revire del turno son del corredor
+        // (renglón runner_order de su equipo). Si ese renglón no existe, el turno se queda sin corredor
+        if ($mode === 'scorecard') {
+            $byOrder = [];
+            foreach ($lines as $index => $line) {
+                $byOrder[$line['team_id']][$line['batting_order']] = $index;
+            }
+            foreach ($lines as $index => $line) {
+                foreach ($line['plate_appearances'] as $playIndex => $appearance) {
+                    if ($appearance['runner_order'] === null) {
+                        continue;
+                    }
+                    $runnerIndex = $byOrder[$line['team_id']][$appearance['runner_order']] ?? null;
+                    if ($runnerIndex === null || $runnerIndex === $index) {
+                        // Sin corredor válido, lo que le tocaba al corredor vuelve al bateador
+                        $lines[$index]['plate_appearances'][$playIndex]['runner_order'] = null;
+                        $lines[$index]['plate_appearances'][$playIndex]['runner_base'] = null;
+                        $runnerIndex = $index;
+                    }
+                    foreach (GamePlateAppearance::runnerStats($appearance) as $key => $value) {
+                        $lines[$runnerIndex][$key] += $value;
+                    }
+                }
+            }
+        }
+
         // En el scorecard las carreras por entrada, R y H del equipo salen de los turnos
         if ($mode === 'scorecard') {
             $validated['line_score'] = [];
@@ -287,10 +378,18 @@ class BoxscoreController extends Controller
             }
         }
 
-        DB::transaction(function () use ($game, $mode, $validated, $score, $lines) {
+        DB::transaction(function () use ($game, $mode, $validated, $score, $lines, $pitchingLines) {
             $game->update($score + [
                 'boxscore_mode' => $mode,
             ] + (in_array($mode, ['linescore', 'scorecard'], true) ? ['line_score' => $validated['line_score']] : []));
+
+            // Los lanzadores se reemplazan completos (solo si llegaron)
+            if ($pitchingLines !== null) {
+                $game->pitchingLines()->delete();
+                foreach ($pitchingLines as $pitchingLine) {
+                    $game->pitchingLines()->create($pitchingLine);
+                }
+            }
 
             if (! isset($validated['batting'])) {
                 return;
@@ -326,13 +425,17 @@ class BoxscoreController extends Controller
             'homeTeam:id,name,short_name,abbreviation',
             'awayTeam:id,name,short_name,abbreviation',
             'battingLines.plateAppearances',
+            'pitchingLines',
         ]);
 
         $rosters = $this->rosters($tournament, $game);
 
-        // Jugadores de los rosters de ambos equipos y los que ya están en el lineup
+        // Jugadores de los rosters de ambos equipos y los que ya están en el lineup o entre los lanzadores
         $players = Player::withTrashed()
-            ->whereIn('id', collect($rosters)->flatten()->merge($game->battingLines->pluck('player_id'))->filter()->unique())
+            ->whereIn('id', collect($rosters)->flatten()
+                ->merge($game->battingLines->pluck('player_id'))
+                ->merge($game->pitchingLines->pluck('player_id'))
+                ->filter()->unique())
             ->orderBy('first_name')
             ->orderBy('last_name')
             ->get(['id', 'first_name', 'last_name', 'second_last_name']);

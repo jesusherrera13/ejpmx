@@ -149,6 +149,17 @@
               </v-tab>
             </v-tabs>
 
+            <!-- Scorecard: cada equipo tiene sus bateadores y sus lanzadores -->
+            <v-tabs v-if="mode === 'scorecard'" v-model="teamView" color="primary" density="compact" class="mb-3 view-tabs">
+              <v-tab value="batting" class="text-none" prepend-icon="mdi-baseball-bat">Bateadores</v-tab>
+              <v-tab value="pitching" class="text-none" prepend-icon="mdi-baseball">
+                Lanzadores
+                <v-chip size="x-small" class="ml-2" variant="tonal">{{ pitching[battingSide].length }}</v-chip>
+              </v-tab>
+            </v-tabs>
+
+            <template v-if="mode !== 'scorecard' || teamView === 'batting'">
+
             <v-alert
               v-for="warning in battingWarnings"
               :key="warning"
@@ -273,9 +284,11 @@
                     <span class="text-caption text-grey-darken-1 mr-1">Turno {{ panelTurn.slot + 1 }}</span>
                     <span class="font-weight-black text-grey-darken-4">{{ playerName(panelTurn.line) }}</span>
                     <span class="text-grey-darken-1"> · Entrada {{ panelTurn.inning }} · {{ teamOf(battingSide).name }}</span>
-                    <span class="ml-3 text-caption text-grey-darken-1" :title="`${panelTurn.outsBefore} out(s) antes de este turno`">
+                    <!-- Outs de la entrada después de la jugada del turno (en un DP, también el del corredor);
+                         sin jugada todavía, los que hay -->
+                    <span class="ml-3 text-caption text-grey-darken-1" :title="panelTurn.play ? `${panelTurn.outsAfter ?? panelTurn.outsBefore} out(s) después de esta jugada` : `${panelTurn.outsBefore} out(s) en la entrada`">
                       Outs
-                      <v-icon v-for="out in 3" :key="out" :icon="out <= panelTurn.outsBefore ? 'mdi-circle' : 'mdi-circle-outline'" size="12" color="error" />
+                      <v-icon v-for="out in 3" :key="out" :icon="out <= (panelTurn.outsAfter ?? panelTurn.outsBefore) ? 'mdi-circle' : 'mdi-circle-outline'" size="12" color="error" />
                     </span>
                     <v-chip v-if="turnIndex === null" size="x-small" color="primary" variant="tonal" class="ml-2">Por capturar</v-chip>
                     <!-- Cuenta del turno por capturar: 4 bolas = base por bolas (avanzan los forzados), 3 strikes = ponche -->
@@ -346,17 +359,29 @@
               </template>
             </div>
 
-            <!-- Escritorio: barra y tabla a la izquierda, botones de la jugada en una columna a la derecha (como en TPB) -->
-            <div class="sc-layout" :class="{ 'sc-layout--scorecard': mode === 'scorecard' }">
-            <div class="sc-layout__main">
-            <!-- Barra del scorecard (como en The Perfect Boxscore): jugada (limpiar, deshacer, rehacer, bateador anterior /
-                 siguiente), vista compacta y lineup (subir, bajar, sustituto, quitar) sobre el renglón seleccionado -->
-            <div v-if="mode === 'scorecard' && batting[battingSide].length" class="sc-toolbar mb-2">
+            <!-- Barra del scorecard en su propio renglón: a la izquierda el lineup (subir, bajar, sustituto, quitar) y el
+                 renglón seleccionado; a la derecha la jugada (bateador anterior / siguiente, limpiar, deshacer, rehacer) y la vista compacta -->
+            <div v-if="mode === 'scorecard' && batting[battingSide].length" class="sc-toolbar sc-toolbar--top">
+              <!-- Lineup (subir, bajar, sustituto, quitar) y el renglón seleccionado, a la izquierda -->
+              <v-btn icon="mdi-arrow-up" size="small" variant="tonal" title="Subir el registro seleccionado" :disabled="!canMoveSelected(-1)" @click="moveSelected(-1)" />
+              <v-btn icon="mdi-arrow-down" size="small" variant="tonal" title="Bajar el registro seleccionado" :disabled="!canMoveSelected(1)" @click="moveSelected(1)" />
+              <v-btn icon="mdi-swap-horizontal" size="small" variant="tonal" title="Agregar un sustituto en este turno (entra / sale)" :disabled="!selectedLine" @click="addSubToSelected" />
+              <v-btn
+                :icon="selectedLine?.is_substitute ? 'mdi-account-arrow-up' : 'mdi-subdirectory-arrow-right'"
+                size="small"
+                variant="tonal"
+                :title="selectedLine?.is_substitute ? 'Marcar el registro seleccionado como titular' : 'Marcar el registro seleccionado como cambio del turno de arriba'"
+                :disabled="!canToggleSubstitute"
+                @click="toggleSubstitute"
+              />
+              <v-btn icon="mdi-close" size="small" variant="tonal" color="error" :title="removeTitle" :disabled="!canRemoveSelected" @click="removeSelected" />
+              <!-- Siempre presente (aunque vacío): empuja los botones de la jugada a la derecha -->
+              <div class="sc-toolbar__selected text-caption text-grey-darken-1">{{ selectedLine ? `Seleccionado: ${playerName(selectedLine)}` : '' }}</div>
+              <v-btn icon="mdi-skip-previous" size="small" variant="tonal" title="Bateador anterior" :disabled="!canGoBack" @click="goBack" />
+              <v-btn icon="mdi-skip-next" size="small" variant="flat" color="black" title="Siguiente bateador" :disabled="turnIndex === null" @click="goNext" />
               <v-btn icon="mdi-broom" size="small" variant="tonal" title="Limpiar la jugada del turno" :disabled="!canClear" @click="clearPlay" />
               <v-btn icon="mdi-undo" size="small" variant="tonal" title="Deshacer el último cambio de jugada" :disabled="!undoStack.length" @click="undo" />
               <v-btn icon="mdi-redo" size="small" variant="tonal" title="Rehacer el cambio deshecho" :disabled="!redoStack.length" @click="redo" />
-              <v-btn icon="mdi-skip-previous" size="small" variant="tonal" title="Bateador anterior" :disabled="!canGoBack" @click="goBack" />
-              <v-btn icon="mdi-skip-next" size="small" variant="flat" color="black" title="Siguiente bateador" :disabled="turnIndex === null" @click="goNext" />
               <span class="sc-toolbar__gap" />
               <v-btn
                 :icon="slim ? 'mdi-arrow-expand-horizontal' : 'mdi-arrow-collapse-horizontal'"
@@ -370,22 +395,10 @@
                 <v-btn icon="mdi-chevron-left" size="small" variant="tonal" :title="`Entrada anterior (viendo la ${viewInning}ª)`" :disabled="viewInning <= 1" @click="viewInning--" />
                 <v-btn icon="mdi-chevron-right" size="small" variant="tonal" :title="`Entrada siguiente (viendo la ${viewInning}ª)`" :disabled="viewInning >= lastInning" @click="viewInning++" />
               </template>
-              <span class="sc-toolbar__gap" />
-              <v-btn icon="mdi-arrow-up" size="small" variant="tonal" title="Subir el registro seleccionado" :disabled="!canMoveSelected(-1)" @click="moveSelected(-1)" />
-              <v-btn icon="mdi-arrow-down" size="small" variant="tonal" title="Bajar el registro seleccionado" :disabled="!canMoveSelected(1)" @click="moveSelected(1)" />
-              <v-btn icon="mdi-swap-horizontal" size="small" variant="tonal" title="Agregar un sustituto en este turno (entra / sale)" :disabled="!selectedLine" @click="addSubToSelected" />
-              <v-btn
-                :icon="selectedLine?.is_substitute ? 'mdi-account-arrow-up' : 'mdi-subdirectory-arrow-right'"
-                size="small"
-                variant="tonal"
-                :title="selectedLine?.is_substitute ? 'Marcar el registro seleccionado como titular' : 'Marcar el registro seleccionado como cambio del turno de arriba'"
-                :disabled="!canToggleSubstitute"
-                @click="toggleSubstitute"
-              />
-              <v-btn icon="mdi-close" size="small" variant="tonal" color="error" :title="removeTitle" :disabled="!canRemoveSelected" @click="removeSelected" />
-              <span v-if="selectedLine" class="text-caption text-grey-darken-1 ml-2">Seleccionado: {{ playerName(selectedLine) }}</span>
             </div>
-
+            <!-- Debajo de la barra y al mismo nivel: tabla de jugadores a la izquierda y botones de la jugada a la derecha -->
+            <div class="sc-layout" :class="{ 'sc-layout--scorecard': mode === 'scorecard' }">
+            <div class="sc-layout__main">
             <div class="box-wrap">
               <table class="box-table box-table--lineup">
                 <thead>
@@ -480,22 +493,24 @@
                         class="sc-cell"
                         :class="[
                           `sc-cell--${inningState(battingSide, inning)}`,
-                          cellPlays(line, inning).length === 1 ? `sc-cell--style-${playStyle(cellPlays(line, inning)[0])}` : '',
+                          cellViews(line, inning).length === 1 ? `sc-cell--style-${playStyle(cellViews(line, inning)[0])}` : '',
                           {
                             'sc-cell--active': panelTurn && panelTurn.line === line && panelTurn.inning === inning,
-                            'sc-cell--empty': cellPlays(line, inning).length === 0,
-                            'sc-cell--played': cellPlays(line, inning).length > 0,
+                            'sc-cell--empty': cellViews(line, inning).length === 0,
+                            'sc-cell--played': cellViews(line, inning).length > 0,
                             'sc-cell--unused': isUnusedCell(battingSide, line, inning) || isInactiveCell(battingSide, line, inning),
                             'sc-cell--next': nextUpCells.get(line)?.has(inning)
                           }
                         ]"
                         :title="cellPlays(line, inning).length
                           ? 'Ver este turno'
+                          : runnerViews(line, inning).length ? 'Corredor emergente: ver el turno del bateador por el que entró'
+                          : isNextCell(line, inning) ? 'Capturar la jugada de este turno'
                           : isInactiveCell(battingSide, line, inning) ? 'No estaba en el juego en esta entrada'
                           : isUnusedCell(battingSide, line, inning) ? 'Se terminó la entrada antes de su turno' : 'Los turnos se capturan en orden con Anterior / Siguiente'"
                         @click="openTurn(line, inning)"
                       >
-                        <div v-for="(play, playIndex) in cellPlays(line, inning)" :key="playIndex" class="sc-play" :class="`sc-play--${playStyle(play)}`">
+                        <div v-for="(play, playIndex) in cellViews(line, inning)" :key="playIndex" class="sc-play" :class="`sc-play--${playStyle(play)}`">
                           <!-- Diamante como en The Perfect Boxscore: recorrido (morado el tramo robado), X si fue out en base,
                                punto en la base en que se quedó (naranja si quedó LOB) y relleno si anotó -->
                           <svg v-if="play.bases > 0" viewBox="0 0 20 20" class="sc-diamond" :class="{ 'sc-diamond--scored': play.bases === 4 }">
@@ -511,19 +526,29 @@
                               class="sc-diamond__path"
                               :class="{ 'sc-diamond__path--stolen': segment.stolen }"
                             />
+                            <!-- Corredor emergente que avanzó: aro en la base en que entró -->
+                            <circle
+                              v-if="play.runnerFrom && play.bases > play.runnerFrom"
+                              :cx="DIAMOND_POINTS[play.runnerFrom][0]"
+                              :cy="DIAMOND_POINTS[play.runnerFrom][1]"
+                              r="2.6"
+                              class="sc-diamond__entry"
+                            />
                             <template v-if="play.bases <= 3">
                               <path
                                 v-if="play.out_on_base || dpOutOf(play)"
                                 :d="`M${diamondBase(play)[0] - 3} ${diamondBase(play)[1] - 3} L${diamondBase(play)[0] + 3} ${diamondBase(play)[1] + 3} M${diamondBase(play)[0] - 3} ${diamondBase(play)[1] + 3} L${diamondBase(play)[0] + 3} ${diamondBase(play)[1] - 3}`"
                                 class="sc-diamond__out"
                               />
-                              <circle v-else :cx="diamondBase(play)[0]" :cy="diamondBase(play)[1]" r="2.9" class="sc-diamond__runner" :class="{ 'sc-diamond__runner--stranded': isStranded(play) }" />
+                              <circle v-else :cx="diamondBase(play)[0]" :cy="diamondBase(play)[1]" r="2.9" class="sc-diamond__runner" :class="{ 'sc-diamond__runner--stranded': isStranded(play), 'sc-diamond__runner--handoff': play.handoff }" />
                             </template>
                           </svg>
                           <span class="sc-play__text">
-                            <span class="sc-play__main">{{ playLabel(play) }}<sup v-if="play.rbi" class="sc-rbi" :title="`${play.rbi} impulsada(s)`">{{ play.rbi }}</sup></span>
-                            <!-- Segunda línea: robos, DP, PK, pisa y corre, out en base o LOB -->
-                            <span v-if="stealsLabel(play) || dpOutOf(play) || play.out_on_base || isStranded(play)" class="sc-play__extra">
+                            <span v-if="play.runnerFrom" class="sc-play__main" :title="`Corredor emergente: entró en ${BASES[play.runnerFrom - 1].label} por ${playerName(lineOfPlay(play.original))}`">PR{{ play.runnerFrom }}</span>
+                            <span v-else class="sc-play__main">{{ playLabel(play) }}<sup v-if="play.rbi" class="sc-rbi" :title="`${play.rbi} impulsada(s)`">{{ play.rbi }}</sup></span>
+                            <!-- Segunda línea: corredor emergente, robos, DP, PK, pisa y corre, out en base o LOB -->
+                            <span v-if="play.handoff || stealsLabel(play) || dpOutOf(play) || play.out_on_base || isStranded(play)" class="sc-play__extra">
+                              <span v-if="play.handoff" class="sc-handoff" :title="`Entró a correr ${playerName(play.pinch_runner)} en ${BASES[play.pinch_runner_base - 1].label}`">PR</span>
                               <span v-if="stealsLabel(play)" class="sc-steal" :title="STEALS.filter(steal => play.stolen_bases.includes(steal.value)).map(steal => steal.label).join(', ')">{{ stealsLabel(play) }}</span>
                               <span v-if="dpOutOf(play)" class="sc-runner-out" :title="`Out en doble play (${dpLabel(play)})`">{{ dpLabel(play) }}</span>
                               <span v-else-if="play.out_on_base" class="sc-runner-out" :title="runnerOutTitle(play)"><v-icon v-if="!play.out_type" icon="mdi-close" size="10" />{{ runnerOutLabel(play) }}</span>
@@ -595,8 +620,9 @@
             </div>
             </div>
 
+            <div v-if="mode === 'scorecard'" class="sc-layout__side">
             <!-- Captura de la jugada del turno: Jugada, Anotación, Corrido, Impulsadas (y DP, out en base...) -->
-            <aside v-if="mode === 'scorecard'" class="sc-layout__side play-panel">
+            <aside class="play-panel">
                 <div v-if="showPlayColumn" class="play-panel__play">
                   <div class="play-panel__label">Jugada</div>
                   <div class="play-panel__options">
@@ -654,12 +680,12 @@
                           size="small"
                           label
                           prepend-icon="mdi-close-circle-outline"
-                          :title="`${playerName(runner.line)} fue el otro out del doble play`"
+                          :title="`${runnerName(runner)} fue el otro out del doble play`"
                           :color="panelPlay.dp_runner === runner.line ? 'error' : undefined"
                           :variant="panelPlay.dp_runner === runner.line ? 'flat' : 'outlined'"
                           @click="setDpRunner(runner.line)"
                         >
-                          {{ BASES.find(base => base.value === runner.play.bases)?.label }} · {{ playerName(runner.line) }}
+                          {{ BASES.find(base => base.value === runner.play.bases)?.label }} · {{ runnerName(runner) }}
                         </v-chip>
                         <span v-if="panelDpCandidates.length === 0" class="text-caption text-grey-darken-1 ml-1">
                           Sin corredores en base: el DP cuenta solo el out del bateador.
@@ -676,12 +702,12 @@
                           size="small"
                           label
                           prepend-icon="mdi-close-circle-outline"
-                          :title="`${playerName(runner.line)} fue el corredor puesto out en esta jugada`"
+                          :title="`${runnerName(runner)} fue el corredor puesto out en esta jugada`"
                           :color="isRunnerOutHere(runner.play) ? 'error' : undefined"
                           :variant="isRunnerOutHere(runner.play) ? 'flat' : 'outlined'"
                           @click="toggleRunnerOut(runner.play)"
                         >
-                          {{ playerName(runner.line) }}
+                          {{ runnerName(runner) }}
                         </v-chip>
                         <span v-if="runnerCandidates.length === 0" class="text-caption text-grey-darken-1 ml-1">
                           No hay corredores en base en esta entrada.
@@ -757,6 +783,44 @@
                         {{ steal.label }}
                       </v-chip>
                     </div>
+
+                    <!-- Corredor emergente: un cambio del mismo turno al bat entra a correr por el bateador -->
+                    <template v-if="reachesBase(panelPlay) && panelPlay.result !== 'HR' && panelPlay.bases >= 1">
+                      <div class="play-panel__label">Corredor emergente</div>
+                      <div class="play-panel__options">
+                        <v-chip
+                          v-for="runner in pinchRunnerOptions"
+                          :key="runner.uid"
+                          size="small"
+                          label
+                          prepend-icon="mdi-run-fast"
+                          :title="`${playerName(runner)} entra a correr por el bateador: sin turno al bat; la carrera, los robos y el LOB desde ahí son suyos`"
+                          :color="panelPlay.pinch_runner === runner ? 'primary' : undefined"
+                          :variant="panelPlay.pinch_runner === runner ? 'flat' : 'outlined'"
+                          @click="setPinchRunner(panelPlay, runner)"
+                        >
+                          {{ playerName(runner) }}
+                        </v-chip>
+                        <template v-if="panelPlay.pinch_runner">
+                          <span class="text-caption text-grey-darken-1 ml-3 mr-1">Entró en</span>
+                          <v-chip
+                            v-for="base in BASES.filter(item => item.value <= Math.min(panelPlay.bases, 3))"
+                            :key="base.value"
+                            size="small"
+                            label
+                            :title="`El corredor entró en ${base.label} base`"
+                            :color="panelPlay.pinch_runner_base === base.value ? 'primary' : undefined"
+                            :variant="panelPlay.pinch_runner_base === base.value ? 'flat' : 'outlined'"
+                            @click="panelPlay.pinch_runner_base = base.value"
+                          >
+                            {{ base.label }}
+                          </v-chip>
+                        </template>
+                        <span v-if="pinchRunnerOptions.length === 0" class="text-caption text-grey-darken-1 ml-1">
+                          Para indicar quién corre, agrega el cambio debajo de este bateador (botón de sustituto).
+                        </span>
+                      </div>
+                    </template>
 
                     <!-- Corredor out en un DP: su parte de la jugada (6-4, 5-4...) -->
                     <template v-if="dpOutOf(panelPlay)">
@@ -882,6 +946,7 @@
               <div v-else class="pa-3 text-body-2 text-grey-darken-1">Haz clic en una casilla de entrada para capturar la jugada.</div>
             </aside>
             </div>
+            </div>
 
             <!-- En el Scorecard estos botones están en el panel de captura -->
             <template v-if="mode !== 'scorecard'">
@@ -907,6 +972,121 @@
             >
               Agregar del roster
             </v-btn>
+            </template>
+            </template>
+
+            <!-- Lanzadores del equipo: lo que recibió cada uno sale de los turnos del equipo contrario en el scorecard;
+                 ER (igual a R mientras no se corrija), lanzamientos y balks se capturan a mano -->
+            <template v-else>
+              <div class="box-wrap">
+                <table class="box-table box-table--pitching">
+                  <thead>
+                    <tr>
+                      <th class="order">#</th>
+                      <th class="player">Lanzador</th>
+                      <th v-for="column in PITCHING_COLUMNS" :key="column.key" :title="column.title">{{ column.label }}</th>
+                      <th class="row-actions"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="(line, index) in pitching[battingSide]"
+                      :key="line.uid"
+                      class="lineup-row"
+                      :class="{ 'substitute-row': index > 0 }"
+                    >
+                      <td class="order text-grey-darken-1">{{ index + 1 }}</td>
+                      <td class="player">
+                        <div class="d-flex align-center">
+                          <v-icon v-if="index > 0" icon="mdi-subdirectory-arrow-right" size="18" class="text-grey-darken-1 mr-1" title="Relevista" />
+                          <v-autocomplete
+                            v-model="line.player_id"
+                            :autocomplete="NO_AUTOFILL"
+                            :name="fieldName(`pitcher-${line.uid}`)"
+                            :items="pitcherOptions(battingSide, line)"
+                            :custom-filter="playerFilter"
+                            item-title="name"
+                            item-value="id"
+                            :placeholder="line.placeholder ? `${line.placeholder} (provisional)` : index === 0 ? 'Abridor' : 'Relevista'"
+                            variant="outlined"
+                            density="compact"
+                            hide-details
+                            class="cell-field flex-grow-1"
+                            :class="{ 'cell-field--provisional': !line.player_id && line.placeholder }"
+                          />
+                          <template v-if="index > 0">
+                            <v-select
+                              v-model="line.entered_inning"
+                              :items="enteredInningOptions"
+                              placeholder="Entró"
+                              title="Entrada en que entró a lanzar"
+                              variant="outlined"
+                              density="compact"
+                              hide-details
+                              class="cell-field entered-field ml-1"
+                              :error="!line.entered_inning"
+                            />
+                            <v-select
+                              v-model="line.entered_outs"
+                              :items="ENTERED_OUTS_OPTIONS"
+                              title="Outs que había cuando entró"
+                              variant="outlined"
+                              density="compact"
+                              hide-details
+                              class="cell-field outs-field ml-1"
+                            />
+                          </template>
+                        </div>
+                      </td>
+                      <td v-for="column in PITCHING_COLUMNS" :key="column.key" :class="{ derived: !column.input }">
+                        <input
+                          v-if="column.input"
+                          :value="column.key === 'er' ? line.er ?? '' : line[column.key]"
+                          :placeholder="column.key === 'er' ? String(pitcherStat(line, 'r')) : ''"
+                          :title="column.title"
+                          type="number"
+                          min="0"
+                          :autocomplete="NO_AUTOFILL"
+                          class="stat-input"
+                          @change="setPitcherInput(line, column.key, $event.target.value)"
+                        />
+                        <span v-else class="font-weight-bold">{{ pitcherStat(line, column.key) }}</span>
+                      </td>
+                      <td class="row-actions">
+                        <v-btn
+                          v-if="index > 0"
+                          icon="mdi-close"
+                          size="x-small"
+                          variant="text"
+                          color="error"
+                          title="Quitar al relevista"
+                          @click="removePitcher(line)"
+                        />
+                      </td>
+                    </tr>
+                    <tr class="totals-row">
+                      <td colspan="2" class="text-center font-weight-bold">Totales</td>
+                      <td v-for="column in PITCHING_COLUMNS" :key="column.key" class="font-weight-bold">{{ pitchingTotal(battingSide, column.key) }}</td>
+                      <td></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <v-btn
+                size="small"
+                variant="outlined"
+                color="success"
+                class="text-none font-weight-bold mt-3"
+                prepend-icon="mdi-account-plus"
+                title="El relevista lanza desde la entrada y los outs que indiques"
+                @click="addReliever"
+              >
+                Agregar relevista
+              </v-btn>
+              <div class="modal-note text-grey-darken-1 mt-2">
+                H, 1B, 2B, 3B, HR, R, K, BB, HBP e IN salen de los turnos de {{ teamOf(otherSide(battingSide)).name }} en el scorecard.
+                ER es igual a R mientras no la corrijas.
+              </div>
             </template>
           </template>
         </template>
@@ -1381,7 +1561,8 @@ const GLOSSARY = [
       { term: 'LOB', meaning: 'Se quedó en base al terminar la entrada' },
       { term: '→ 4ª', meaning: 'Se terminó la entrada con él en turno: abre la siguiente' },
       { term: '▨', meaning: 'Casilla sin usar: la entrada se cerró antes de su turno o el jugador no estaba en el juego' },
-      { term: '↳', meaning: 'Cambio: entró en el turno al bat del jugador de arriba' }
+      { term: '↳', meaning: 'Cambio: entró en el turno al bat del jugador de arriba' },
+      { term: 'PR', meaning: 'Corredor emergente: en la casilla del bateador, dejó la base; en la del corredor (PR2 = entró en 2da), su corrido desde esa base (sin turno al bat)' }
     ]
   },
   {
@@ -1434,6 +1615,10 @@ const mode = ref('score')
 const totals = ref({ away: {}, home: {} })
 const lineScore = ref({ away: [], home: [] })
 const batting = ref({ away: [], home: [] })
+// Lanzadores por equipo (pestaña Lanzadores del scorecard): el abridor primero, luego los relevistas
+const pitching = ref({ away: [], home: [] })
+// Pestaña interna de cada equipo en el scorecard: Bateadores / Lanzadores
+const teamView = ref('batting')
 const battingSide = ref('away')
 const ready = ref(false)
 // Scorecard: entradas terminadas a mano (outs en las bases, no se guardan) y turno que se ve en el panel
@@ -1530,9 +1715,27 @@ const newLine = (data = {}) => ({
     dp_runner: null,
     dp_runner_order: play.dp_runner_order ?? null,
     // Turno del corredor out en un DP: su parte de la jugada (6-4)
-    dp_notation: play.dp_notation ?? ''
+    dp_notation: play.dp_notation ?? '',
+    // Corredor emergente: renglón que entró a correr por el bateador (se resuelve al cargar el lineup)
+    // y base en que entró (1 a 3)
+    pinch_runner: null,
+    runner_order: play.runner_order ?? null,
+    pinch_runner_base: play.runner_base ?? null
   })),
   ...Object.fromEntries(STATS.map(key => [key, data[key] ?? 0]))
+})
+
+// Lanzador: entered_inning / entered_outs = entrada y outs que había cuando entró a relevar (el abridor no los usa);
+// er null = carreras limpias iguales a las carreras (R); lanzamientos y balks se capturan a mano
+const newPitcher = (data = {}) => ({
+  uid: ++uid,
+  player_id: data.player_id ?? null,
+  placeholder: data.placeholder ?? null,
+  entered_inning: data.entered_inning ?? null,
+  entered_outs: data.entered_outs ?? 0,
+  er: data.er ?? null,
+  pitches: data.pitches ?? 0,
+  balks: data.balks ?? 0
 })
 
 // Carga el box score guardado cada vez que llega uno nuevo
@@ -1557,9 +1760,19 @@ watch(() => props.boxscore, (data) => {
     for (const play of batting.value[side].flatMap(line => line.plays)) {
       play.out_during = play.out_during_order ? batting.value[side][play.out_during_order - 1] || null : null
       play.dp_runner = play.dp_runner_order ? batting.value[side][play.dp_runner_order - 1] || null : null
+      play.pinch_runner = play.runner_order ? batting.value[side][play.runner_order - 1] || null : null
+      if (!play.pinch_runner) play.pinch_runner_base = null
     }
   }
-  if (mode.value === 'scorecard') fillLineup()
+  const savedPitching = current.pitching_lines || []
+  pitching.value = {
+    away: savedPitching.filter(line => line.team_id === current.away_team_id).map(newPitcher),
+    home: savedPitching.filter(line => line.team_id === current.home_team_id).map(newPitcher)
+  }
+  if (mode.value === 'scorecard') {
+    fillLineup()
+    for (const side of SIDES) ensureStarter(side)
+  }
   resetHistory()
   battingSide.value = 'away'
   closedInnings.value = { away: [], home: [] }
@@ -1751,6 +1964,11 @@ const setBases = (play, bases) => {
   play.bases = bases
   play.scored = bases === 4
   if (bases < 1 || bases > 3) setOutOnBase(play, false)
+  // El corredor emergente no puede haber entrado en una base a la que no llegó el bateador
+  if (play.pinch_runner && (bases < 1 || (bases < 4 && bases < play.pinch_runner_base))) {
+    play.pinch_runner = null
+    play.pinch_runner_base = null
+  }
 }
 
 const setOutOnBase = (play, value) => {
@@ -1824,7 +2042,9 @@ const dpOuts = computed(() => {
   return result
 })
 
-const dpOutOf = play => dpOuts.value.get(play)
+// Las casillas dibujan copias del turno (batterView / runnerViews): se busca el turno original. En la del
+// bateador que dejó la base al corredor emergente no se marca lo que le pasó después al corredor
+const dpOutOf = play => (play.handoff ? undefined : dpOuts.value.get(play.original || play))
 
 // Sigue en base (1ra a 3ra) sin anotar ni ser out (en base o en un doble play)
 const onBase = play => play.bases >= 1 && play.bases <= 3 && !play.out_on_base && !dpOutOf(play)
@@ -1852,11 +2072,18 @@ const playStyle = (play) => {
 
 // Vértices del diamante en orden de corrido: home, primera, segunda, tercera, home
 const DIAMOND_POINTS = [[10, 18], [18, 10], [10, 2], [2, 10], [10, 18]]
-const diamondSegments = play => Array.from({ length: Math.min(play.bases, 4) }, (_, index) => ({
-  from: DIAMOND_POINTS[index],
-  to: DIAMOND_POINTS[index + 1],
-  stolen: play.stolen_bases?.includes(index + 1)
-}))
+// En la casilla del corredor emergente el recorrido empieza en la base en que entró (runnerFrom)
+const diamondSegments = (play) => {
+  const from = play.runnerFrom || 0
+  return Array.from({ length: Math.max(Math.min(play.bases, 4) - from, 0) }, (_, offset) => ({
+    from: DIAMOND_POINTS[from + offset],
+    to: DIAMOND_POINTS[from + offset + 1],
+    stolen: play.stolen_bases?.includes(from + offset + 1)
+  }))
+}
+
+// Nombre del corredor de un turno: el corredor emergente si entró uno
+const runnerName = turn => playerName(hasPinchRunner(turn.play) ? turn.play.pinch_runner : turn.line)
 const diamondBase = play => DIAMOND_POINTS[play.bases]
 
 // Bateadores que pudieron ser el otro out del DP del turno del panel: turnos anteriores de la entrada que seguían en base
@@ -1944,11 +2171,98 @@ const playStats = (line) => {
     if (!NOT_AT_BAT.includes(play.result)) stats.ab++
     for (const key of RESULT_STATS[play.result] || []) stats[key]++
     stats.rbi += toInt(play.rbi)
+    // Con corredor emergente, el bateador conserva solo los robos hasta la base en que lo cambiaron
+    if (hasPinchRunner(play)) {
+      stats.sb += play.stolen_bases.filter(base => base <= play.pinch_runner_base).length
+      continue
+    }
     if (play.scored || play.result === 'HR') stats.r++
     stats.sb += play.stolen_bases?.length || 0
     if (play.out_on_base && play.out_type === 'PK') stats.pk++
   }
+  // Como corredor emergente: la carrera, los robos desde la base en que entró y el revire (sin turno al bat)
+  for (const play of pinchRunnerPlays(line)) {
+    if (play.scored) stats.r++
+    stats.sb += play.stolen_bases.filter(base => base > play.pinch_runner_base).length
+    if (play.out_on_base && play.out_type === 'PK') stats.pk++
+  }
   return stats
+}
+
+// ---------- Corredor emergente ----------
+// Entró a correr por el bateador en una base a la que llegó (el home run no se corre)
+const hasPinchRunner = play => !!play.pinch_runner && play.result !== 'HR' && reachesBase(play)
+  && play.pinch_runner_base >= 1 && play.pinch_runner_base <= Math.min(play.bases, 3)
+
+// Turnos de otros bateadores en que este renglón entró como corredor emergente
+const pinchRunnerPlays = (line) => {
+  const side = SIDES.find(item => batting.value[item].includes(line))
+  if (!side) return []
+  return batting.value[side].flatMap(item => item.plays).filter(play => play.result && play.pinch_runner === line && hasPinchRunner(play))
+}
+
+// Renglón del bateador dueño de un turno
+const lineOfPlay = play => SIDES.flatMap(side => batting.value[side]).find(line => line.plays.includes(play))
+
+// Lo que se dibuja en la casilla del bateador: su corrido hasta la base en que entró el corredor
+const batterView = play => (hasPinchRunner(play)
+  ? {
+      ...play,
+      bases: play.pinch_runner_base,
+      scored: false,
+      out_on_base: false,
+      stolen_bases: play.stolen_bases.filter(base => base <= play.pinch_runner_base),
+      handoff: true,
+      original: play
+    }
+  : play)
+
+// Lo que se dibuja en la casilla del corredor emergente en esa entrada: el resto del corrido
+const runnerViews = (line, inning) => pinchRunnerPlays(line)
+  .filter(play => play.inning === inning)
+  .map(play => ({ ...play, stolen_bases: play.stolen_bases.filter(base => base > play.pinch_runner_base), runnerFrom: play.pinch_runner_base, original: play }))
+
+// Casillas a dibujar: los turnos del jugador y su corrido como corredor emergente
+const cellViews = (line, inning) => [...cellPlays(line, inning).map(batterView), ...runnerViews(line, inning)]
+
+// Quién puede entrar a correr: los cambios del mismo turno al bat
+const pinchRunnerOptions = computed(() => {
+  const line = panelTurn.value?.line
+  if (!line) return []
+  const slot = battingSlots(battingSide.value).find(item => item.includes(line)) || []
+  return slot.filter(item => item !== line && item.is_substitute)
+})
+
+// Elige (o quita, con el mismo) al corredor; entra por omisión en la base en que quedó el bateador,
+// y si el cambio aún no tiene entrada ni posición, entra en esta entrada como PR
+const setPinchRunner = (play, runner) => {
+  if (play.pinch_runner === runner) {
+    play.pinch_runner = null
+    play.pinch_runner_base = null
+    return
+  }
+  play.pinch_runner = runner
+  play.pinch_runner_base = Math.min(Math.max(play.bases, 1), 3)
+  const inning = play.inning || panelTurn.value?.inning
+  if (!toInt(runner.entered_inning) || toInt(runner.entered_inning) > inning) runner.entered_inning = inning
+  if (!runner.position) runner.position = 'PR'
+}
+
+// Un cambio con posición PR y entrada es corredor emergente: se enlaza solo a la jugada del bateador al
+// que sustituyó en esa entrada (el que tenía el turno antes que él) y entra en la base en que se quedó
+// ese bateador (máx. 3ra). Si ya tiene jugada enlazada, o el bateador no se embasó, no se toca.
+const linkPinchRunner = (side, runner) => {
+  const inning = toInt(runner.entered_inning)
+  if (runner.position !== 'PR' || !inning) return
+  const slot = battingSlots(side).find(item => item.includes(runner))
+  const index = slot ? slot.indexOf(runner) : -1
+  if (index < 1) return
+  if (slot.some(line => line.plays.some(play => play.pinch_runner === runner && play.inning === inning))) return
+  const batter = batterFor(slot.slice(0, index), inning)
+  const play = batter.plays.find(item => item.result && item.inning === inning && reachesBase(item) && item.result !== 'HR' && !item.pinch_runner)
+  if (!play || play.bases < 1) return
+  play.pinch_runner = runner
+  play.pinch_runner_base = Math.min(play.bases, 3)
 }
 
 // Carreras del equipo en una entrada; null = X (el local no batea la última entrada)
@@ -1991,16 +2305,19 @@ const inningLob = (side, inning) => batting.value[side]
   .length
 
 // Corredor que se quedó en base al terminar su entrada
-const isStranded = play => onBase(play)
-  && inningState(SIDES.find(side => batting.value[side].some(line => line.plays.includes(play))), play.inning) === 'played'
+const isStranded = play => !play.handoff && onBase(play)
+  && inningState(SIDES.find(side => batting.value[side].some(line => line.plays.includes(play.original || play))), play.inning) === 'played'
 
 // Bateador que se quedó en turno al cerrar cada entrada (abre la siguiente): línea => entradas cerradas
 const nextUpCells = computed(() => {
   const result = new Map()
   for (const side of SIDES) {
     const slots = battingSlots(side)
-    for (const turn of turnSequence(side).turns.filter(item => item.endsInning && item.inning < innings.value)) {
-      const line = batterFor(slots[(turn.slot + 1) % slots.length], turn.inning)
+    const { turns } = turnSequence(side)
+    // Jugadas ya bateadas: si el turno que sigue tuvo corredor emergente, abre la siguiente el corredor
+    const used = new Set(turns.map(item => item.play))
+    for (const turn of turns.filter(item => item.endsInning && item.inning < innings.value)) {
+      const line = batterFor(slots[(turn.slot + 1) % slots.length], turn.inning, used)
       if (!result.has(line)) result.set(line, new Set())
       result.get(line).add(turn.inning)
     }
@@ -2017,15 +2334,19 @@ const closedInningsBySide = computed(() => Object.fromEntries(SIDES.map(side => 
 // En una entrada cerrada, la casilla de quien no bateó (ni se quedó en turno) ya no se usa
 const isUnusedCell = (side, line, inning) => closedInningsBySide.value[side].has(inning)
   && cellPlays(line, inning).length === 0
+  && runnerViews(line, inning).length === 0
   && !nextUpCells.value.get(line)?.has(inning)
 
 // LOB del jugador (como en The Perfect Boxscore): veces que él se quedó en base al terminar la entrada
-const lineLob = line => line.plays.filter(play => play.result && isStranded(play)).length
+// (si entró un corredor emergente, el que se quedó es el corredor)
+const lineLob = line => line.plays.filter(play => play.result && !hasPinchRunner(play) && isStranded(play)).length
+  + pinchRunnerPlays(line).filter(isStranded).length
 
 // En la entrada, el jugador no estaba en el juego en ese turno (aún no entraba de cambio, o ya lo cambiaron)
 const isInactiveCell = (side, line, inning) => {
   const slot = battingSlots(side).find(item => item.includes(line))
   return !!slot && slot.length > 1 && batterFor(slot, inning) !== line && cellPlays(line, inning).length === 0
+    && runnerViews(line, inning).length === 0
 }
 
 const teamLob = (side) => {
@@ -2049,10 +2370,18 @@ const battingSlots = (side) => {
   return slots
 }
 
-// Quién batea en un turno en cierta entrada: el último cambio que ya había entrado, o el titular
-const batterFor = (slot, inning) => slot.reduce((batter, line) => (
-  line.is_substitute && toInt(line.entered_inning) && toInt(line.entered_inning) <= inning ? line : batter
-), slot[0])
+// Quién batea en un turno en cierta entrada: el último cambio que ya había entrado, o el titular.
+// El corredor emergente entra en la entrada del cambio, pero ahí el turno sigue siendo del bateador
+// por el que corrió (es quien tiene la jugada); batea desde la siguiente vez que le toque al turno.
+// ``used``: jugadas ya recorridas en la secuencia (si el turno vuelve a batear en la misma entrada, ya le toca al corredor)
+const batterFor = (slot, inning, used = null) => slot.reduce((batter, line) => {
+  if (!line.is_substitute || !toInt(line.entered_inning) || toInt(line.entered_inning) > inning) return batter
+  if (toInt(line.entered_inning) === inning) {
+    const ranFor = batter.plays.find(play => play.result && play.inning === inning && play.pinch_runner === line && hasPinchRunner(play))
+    if (ranFor && !used?.has(ranFor)) return batter
+  }
+  return line
+}, slot[0])
 
 /**
  * Secuencia de turnos de un equipo a partir de lo capturado: el orden al bat corre de forma continua,
@@ -2074,7 +2403,7 @@ const turnSequence = (side) => {
   let outs = 0
 
   for (let guard = 0; guard < 1000; guard++) {
-    const line = batterFor(slots[slot], inning)
+    const line = batterFor(slots[slot], inning, used)
     const play = line.plays.find(item => item.result && item.inning === inning && !used.has(item))
 
     if (play) {
@@ -2094,6 +2423,8 @@ const turnSequence = (side) => {
       // Outs de la jugada del bateador + corredores puestos out en las bases (el propio bateador si lo pusieron
       // out después sin indicar en qué turno, o los que indican que fue en este turno)
       outs += (OUTS[play.result] || 0) + runnerOutsIn(side, line, inning, play, used, countedRunnerOuts)
+      // Outs de la entrada después de la jugada (con el del corredor en un DP)
+      turns[turns.length - 1].outsAfter = Math.min(outs, 3)
 
       slot = (slot + 1) % slots.length
       if (outs >= 3) {
@@ -2110,8 +2441,8 @@ const turnSequence = (side) => {
       inning = later.length && !closedInnings.value[side].includes(inning) ? Math.min(...later.map(item => item.inning)) : inning + 1
       outs = 0
       // Si quien toca no tiene turno en esa entrada, sigue quien tenga el primero capturado
-      if (!batterFor(slots[slot], inning).plays.some(item => item.result && item.inning === inning && !used.has(item))) {
-        const found = slots.findIndex(candidate => batterFor(candidate, inning).plays.some(item => item.result && item.inning === inning && !used.has(item)))
+      if (!batterFor(slots[slot], inning, used).plays.some(item => item.result && item.inning === inning && !used.has(item))) {
+        const found = slots.findIndex(candidate => batterFor(candidate, inning, used).plays.some(item => item.result && item.inning === inning && !used.has(item)))
         if (found !== -1) slot = found
       }
       continue
@@ -2124,6 +2455,18 @@ const turnSequence = (side) => {
 }
 
 const sequence = computed(() => turnSequence(battingSide.value))
+
+// Corredor emergente por posición PR: se revisa al cambiar la posición o la entrada de un cambio (y al cargar
+// el partido); quitar al corredor a mano desde la jugada no lo vuelve a enlazar mientras no se cambie su
+// posición o entrada
+watch(() => SIDES.map(side => batting.value[side]
+  .filter(line => line.is_substitute)
+  .map(line => `${line.uid}:${line.position}:${line.entered_inning}`)
+  .join('|')).join('#'), () => {
+  for (const side of SIDES) {
+    for (const line of batting.value[side].filter(item => item.is_substitute)) linkPinchRunner(side, line)
+  }
+}, { immediate: true })
 
 // Corredores puestos out durante el turno de un bateador: los que lo indican con out_during,
 // y el propio bateador si lo pusieron out después sin indicar en qué turno (se cuenta en el suyo)
@@ -2174,7 +2517,7 @@ const outDuringOptions = computed(() => {
 const draftPlay = ref(null)
 const newPlay = () => ({
   inning: null, result: null, notation: '', rbi: 0, bases: 0, scored: false, out_on_base: false, out_notation: '', out_type: null, out_during: null,
-  stolen_bases: [], dp_runner: null, dp_notation: ''
+  stolen_bases: [], dp_runner: null, dp_notation: '', pinch_runner: null, pinch_runner_base: null
 })
 
 const panelTurn = computed(() => turnIndex.value === null ? sequence.value.next : sequence.value.turns[turnIndex.value])
@@ -2313,7 +2656,12 @@ const serializePlays = () => JSON.stringify(SIDES.map(side => batting.value[side
   .filter(line => line.plays.some(play => play.result))
   .map(line => [
     line.uid,
-    line.plays.filter(play => play.result).map(play => ({ ...play, out_during: play.out_during?.uid ?? null, dp_runner: play.dp_runner?.uid ?? null }))
+    line.plays.filter(play => play.result).map(play => ({
+      ...play,
+      out_during: play.out_during?.uid ?? null,
+      dp_runner: play.dp_runner?.uid ?? null,
+      pinch_runner: play.pinch_runner?.uid ?? null
+    }))
   ])
   .sort((a, b) => a[0] - b[0])))
 
@@ -2326,7 +2674,8 @@ const restorePlays = (snapshot, cell) => {
       line.plays = (plays.get(line.uid) || []).map(play => ({
         ...play,
         out_during: byUid.get(play.out_during) || null,
-        dp_runner: byUid.get(play.dp_runner) || null
+        dp_runner: byUid.get(play.dp_runner) || null,
+        pinch_runner: byUid.get(play.pinch_runner) || null
       }))
     }
   })
@@ -2406,6 +2755,11 @@ const chooseResult = (result) => {
     setOutOnBase(play, false)
     play.dp_runner = null
     if (result in OUTS) play.stolen_bases = []
+    // El home run no se corre: no hay corredor emergente
+    if (result === 'HR') {
+      play.pinch_runner = null
+      play.pinch_runner_base = null
+    }
   }
   play.result = result
   // Con home run se impulsa al menos a sí mismo
@@ -2508,10 +2862,36 @@ const undoLastTurn = () => {
   turnIndex.value = null
 }
 
-// Una casilla ya capturada abre su turno; las vacías no (se captura en orden)
+// Una casilla ya capturada abre su turno, y la del bateador en turno abre la captura de su jugada;
+// las demás vacías no (se captura en orden)
+const isNextCell = (line, inning) => sequence.value.next?.line === line && sequence.value.next?.inning === inning
+
+// Jugadas capturadas en la casilla de alguien que en esa entrada no tenía el turno (no forman parte
+// de la secuencia de turnos)
+const strayPlays = (line, inning) => {
+  const slot = battingSlots(battingSide.value).find(item => item.includes(line))
+  if (!slot || batterFor(slot, inning) === line) return []
+  const inSequence = new Set(sequence.value.turns.map(turn => turn.play))
+  return cellPlays(line, inning).filter(play => play.result && !inSequence.has(play))
+}
+
 const openTurn = (line, inning) => {
   const index = sequence.value.turns.findIndex(turn => turn.line === line && turn.inning === inning)
   if (index !== -1) turnIndex.value = index
+  else if (isNextCell(line, inning)) turnIndex.value = null
+  else if (strayPlays(line, inning).length) {
+    // Jugada que quedó fuera del orden al bat (p. ej. capturada en el renglón del corredor emergente
+    // en la entrada en que entró a correr): no se puede abrir como turno, solo quitarla
+    const labels = strayPlays(line, inning).map(playLabel).join(', ')
+    if (window.confirm(`La jugada ${labels} de ${playerName(line)} en la ${inning}ª quedó fuera del orden al bat. ¿Quitarla?`)) {
+      for (const play of strayPlays(line, inning)) line.plays.splice(line.plays.indexOf(play), 1)
+    }
+  } else {
+    // Casilla del corredor emergente: abre el turno del bateador por el que entró
+    const runnerPlay = runnerViews(line, inning)[0]?.original
+    const runnerIndex = runnerPlay ? sequence.value.turns.findIndex(turn => turn.play === runnerPlay) : -1
+    if (runnerIndex !== -1) turnIndex.value = runnerIndex
+  }
 }
 
 const notationOptions = play => NOTATIONS[play.result] || []
@@ -2560,6 +2940,121 @@ const battingWarnings = computed(() => {
   return warnings
 })
 
+// ---------- LANZADORES ----------
+const otherSide = side => (side === 'away' ? 'home' : 'away')
+
+// Sin lanzadores, el scorecard abre con el abridor: el del lineup con posición P, si hay
+function ensureStarter (side) {
+  if (pitching.value[side].length) return
+  const pitcher = batting.value[side].find(line => line.position === 'P' && line.player_id)
+  pitching.value[side].push(newPitcher({ player_id: pitcher?.player_id ?? null }))
+}
+watch(mode, (value) => {
+  if (value === 'scorecard') for (const side of SIDES) ensureStarter(side)
+})
+
+// Un jugador una sola vez entre los lanzadores de su equipo (puede estar también en el lineup)
+const pitcherOptions = (side, line) => {
+  const allowed = rosterIds(side)
+  const used = new Set(pitching.value[side].filter(item => item !== line).map(item => item.player_id))
+  return players.value.filter(player => (allowed.has(player.id) || player.id === line.player_id) && !used.has(player.id))
+}
+
+const addReliever = () => {
+  const lines = pitching.value[battingSide.value]
+  const last = lines[lines.length - 1]
+  lines.push(newPitcher({
+    placeholder: `Relevista ${lines.length}`,
+    entered_inning: Math.max(toInt(last?.entered_inning), 1),
+    entered_outs: 0
+  }))
+}
+const removePitcher = (line) => {
+  const lines = pitching.value[battingSide.value]
+  lines.splice(lines.indexOf(line), 1)
+}
+
+const ENTERED_OUTS_OPTIONS = [{ title: '0 outs', value: 0 }, { title: '1 out', value: 1 }, { title: '2 outs', value: 2 }]
+const PITCHING_HITS = { '1B': 'singles', IH: 'singles', '2B': 'doubles', '3B': 'triples', HR: 'hr' }
+const PITCHING_STRIKEOUTS = ['KS', 'KC', 'KDS', 'KDC']
+const PITCHING_COLUMNS = [
+  { key: 'ip', label: 'IN', title: 'Entradas lanzadas (5.1 = 5 entradas y 1 out)' },
+  { key: 'h', label: 'H', title: 'Hits recibidos' },
+  { key: 'singles', label: '1B', title: 'Sencillos recibidos' },
+  { key: 'doubles', label: '2B', title: 'Dobles recibidos' },
+  { key: 'triples', label: '3B', title: 'Triples recibidos' },
+  { key: 'hr', label: 'HR', title: 'Home runs recibidos' },
+  { key: 'r', label: 'R', title: 'Carreras recibidas' },
+  { key: 'er', label: 'ER', title: 'Carreras limpias: iguales a R; corrígelas si alguna fue por error', input: true },
+  { key: 'so', label: 'K', title: 'Ponches' },
+  { key: 'bb', label: 'BB', title: 'Bases por bolas' },
+  { key: 'hbp', label: 'HBP', title: 'Bateadores golpeados' },
+  { key: 'pitches', label: 'NP', title: 'Número de lanzamientos', input: true },
+  { key: 'balks', label: 'BK', title: 'Balks', input: true }
+]
+const PITCHING_STATS = ['outs', 'h', 'singles', 'doubles', 'triples', 'hr', 'r', 'so', 'bb', 'hbp']
+
+// Quién lanzaba en un momento de la entrada: el último relevista que ya había entrado (entrada y outs),
+// o el abridor. Con los mismos outs, el relevista toma desde el primer bateador con esos outs
+const pitcherAt = (side, inning, outs) => pitching.value[side].reduce((current, line, index) => {
+  if (index === 0 || !toInt(line.entered_inning)) return current
+  return toInt(line.entered_inning) * 3 + toInt(line.entered_outs) <= inning * 3 + outs ? line : current
+}, pitching.value[side][0])
+
+// Estadísticas de cada lanzador, de los turnos del equipo contrario en el scorecard. La carrera es del lanzador
+// que permitió que el corredor se embasara (el del turno del bateador). IN sale de los outs de cada turno
+const pitchingStats = computed(() => {
+  const result = new Map()
+  for (const side of SIDES) {
+    for (const line of pitching.value[side]) result.set(line, Object.fromEntries(PITCHING_STATS.map(key => [key, 0])))
+    if (!pitching.value[side].length) continue
+    for (const turn of turnSequence(otherSide(side)).turns) {
+      const stats = result.get(pitcherAt(side, turn.inning, turn.outsBefore))
+      const { play } = turn
+      const hit = PITCHING_HITS[play.result]
+      if (hit) {
+        stats.h++
+        stats[hit]++
+      }
+      if (PITCHING_STRIKEOUTS.includes(play.result)) stats.so++
+      if (play.result === 'BB' || play.result === 'IBB') stats.bb++
+      if (play.result === 'HBP') stats.hbp++
+      if (play.bases === 4) stats.r++
+      // Outs del turno (con el del corredor en un DP)
+      stats.outs += Math.max(turn.outsAfter - turn.outsBefore, 0)
+    }
+  }
+  return result
+})
+
+const pitcherStat = (line, key) => {
+  const stats = pitchingStats.value.get(line) || {}
+  if (key === 'ip') return inningsPitched(stats.outs || 0)
+  if (key === 'er') return line.er ?? stats.r ?? 0
+  if (key === 'pitches' || key === 'balks') return toInt(line[key])
+  return stats[key] ?? 0
+}
+
+// 16 outs = 5.1 (5 entradas y 1 out)
+const inningsPitched = outs => `${Math.floor(outs / 3)}${outs % 3 ? `.${outs % 3}` : ''}`
+
+const pitchingTotal = (side, key) => {
+  const lines = pitching.value[side]
+  if (key === 'ip') return inningsPitched(lines.reduce((sum, line) => sum + (pitchingStats.value.get(line)?.outs || 0), 0))
+  return lines.reduce((sum, line) => sum + toInt(pitcherStat(line, key)), 0)
+}
+
+// ER vacío = igual a R
+const setPitcherInput = (line, key, value) => {
+  if (key === 'er') line.er = value === '' || value === null ? null : toInt(value)
+  else line[key] = toInt(value)
+}
+
+// Lanzadores que se guardan: si alguno tiene algo (jugador, nombre o lo capturado a mano) se guardan todos,
+// para que el abridor siga siendo el primero; el abridor sin jugador lleva nombre provisional
+const isBlankPitcher = line => !line.player_id && !line.placeholder && line.er === null && !toInt(line.pitches) && !toInt(line.balks)
+const pitchersToSave = side => (pitching.value[side].every(isBlankPitcher) ? [] : pitching.value[side])
+
 // ---------- GUARDAR ----------
 const buildPayload = () => {
   const payload = { mode: mode.value }
@@ -2572,7 +3067,20 @@ const buildPayload = () => {
     payload[`${side}_lob`] = mode.value === 'scorecard' ? teamLob(side) : toInt(totals.value[side].lob)
   }
 
-  if (mode.value === 'scorecard') payload.innings = innings.value
+  if (mode.value === 'scorecard') {
+    payload.innings = innings.value
+    payload.pitching = SIDES.flatMap(side => pitchersToSave(side).map((line, index) => ({
+      team_id: teamIdOf(side),
+      player_id: line.player_id,
+      placeholder: line.player_id ? null : line.placeholder || (index === 0 ? 'Abridor' : `Relevista ${index}`),
+      entered_inning: index === 0 ? null : toInt(line.entered_inning) || null,
+      entered_outs: index === 0 ? null : toInt(line.entered_outs),
+      ...Object.fromEntries(PITCHING_STATS.map(key => [key, pitchingStats.value.get(line)?.[key] ?? 0])),
+      er: line.er,
+      pitches: toInt(line.pitches),
+      balks: toInt(line.balks)
+    })))
+  }
 
   if (mode.value === 'linescore') {
     const lastIndex = lineScore.value.home.length - 1
@@ -2605,7 +3113,9 @@ const buildPayload = () => {
           out_type: play.out_on_base ? play.out_type : null,
           stolen_bases: play.stolen_bases || [],
           dp_runner_order: play.result === 'DP' && sent.includes(play.dp_runner) ? sent.indexOf(play.dp_runner) + 1 : null,
-          dp_notation: dpOutOf(play) ? play.dp_notation || null : null
+          dp_notation: dpOutOf(play) ? play.dp_notation || null : null,
+          runner_order: hasPinchRunner(play) && sent.includes(play.pinch_runner) ? sent.indexOf(play.pinch_runner) + 1 : null,
+          runner_base: hasPinchRunner(play) && sent.includes(play.pinch_runner) ? play.pinch_runner_base : null
         })),
         ...Object.fromEntries(STATS.map(key => [key, toInt(line[key])])),
         ...(mode.value === 'scorecard' ? { lob: lineLob(line) } : {})
@@ -2887,6 +3397,26 @@ defineExpose({ isDirty, flushChange })
   letter-spacing: 0.04em;
 }
 
+/* Corredor emergente: el bateador dejó la base (punto hueco) y el corredor sigue en su renglón */
+.sc-diamond__runner--handoff {
+  fill: #fff;
+  stroke: #1f5fbf;
+  stroke-width: 1.2;
+}
+
+/* Base en que entró el corredor emergente (cuando avanzó desde ahí) */
+.sc-diamond__entry {
+  fill: none;
+  stroke: #1f5fbf;
+  stroke-width: 1.2;
+}
+
+.sc-handoff {
+  color: #1f5fbf;
+  font-size: 0.625rem;
+  letter-spacing: 0.04em;
+}
+
 /* Colores por resultado (hit, anotó, en base, out en base), como en The Perfect Boxscore */
 .sc-cell.sc-cell--style-hit {
   background: #e8f1ff;
@@ -2926,6 +3456,19 @@ defineExpose({ isDirty, flushChange })
 
 .sc-toolbar__gap {
   width: 10px;
+}
+
+/* Renglón propio arriba de la tabla y del panel de la jugada: botones alineados a la derecha */
+.sc-toolbar--top {
+  justify-content: flex-end;
+  margin-bottom: 8px;
+}
+
+/* Botones del lineup y nombre del seleccionado a la izquierda; los de la jugada, a la derecha */
+.sc-toolbar__selected {
+  margin-left: 4px;
+  margin-right: auto;
+  white-space: nowrap;
 }
 
 .box-table .lineup-row--selected > td {
@@ -3012,6 +3555,11 @@ defineExpose({ isDirty, flushChange })
 
 .sc-cell--empty {
   cursor: default;
+}
+
+.outs-field {
+  flex: 0 0 92px;
+  max-width: 92px;
 }
 
 .entered-field {

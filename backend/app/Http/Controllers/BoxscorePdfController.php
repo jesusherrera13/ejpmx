@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Game;
 use App\Models\GameBattingLine;
+use App\Models\GamePitchingLine;
 use App\Models\GamePlateAppearance;
 use App\Models\Tournament;
 use Carbon\Carbon;
@@ -39,6 +40,12 @@ class BoxscorePdfController extends Controller
     // Estadísticas por jugador del scorecard (como en The Perfect Boxscore); AVG se calcula
     private const SCORECARD_STATS = ['ab' => 'AB', 'r' => 'R', 'h' => 'H', 'rbi' => 'RBI', 'bb' => 'BB', 'so' => 'K', 'sb' => 'SB', 'pk' => 'PK', 'gidp' => 'DP', 'lob' => 'LOB'];
 
+    // Lanzadores del scorecard (pestaña Lanzadores); IN se calcula de los outs y ER vacío es igual a R
+    private const PITCHING_STATS = [
+        'ip' => 'IN', 'h' => 'H', 'singles' => '1B', 'doubles' => '2B', 'triples' => '3B', 'hr' => 'HR', 'r' => 'R', 'er' => 'ER',
+        'so' => 'K', 'bb' => 'BB', 'hbp' => 'HBP', 'pitches' => 'NP', 'balks' => 'BK',
+    ];
+
     // Robos en la casilla: SB2·3·H
     private const STEAL_SHORT = [2 => '2', 3 => '3', 4 => 'H'];
 
@@ -64,7 +71,7 @@ class BoxscorePdfController extends Controller
         $team = $validated['team'] ?? 'both';
         $sides = $team === 'both' ? ['away', 'home'] : [$team];
 
-        $game->load(['homeTeam', 'awayTeam', 'battingLines.plateAppearances', 'battingLines.player']);
+        $game->load(['homeTeam', 'awayTeam', 'battingLines.plateAppearances', 'battingLines.player', 'pitchingLines.player']);
 
         $html = $mode === 'scorecard'
             ? $this->scorecardHtml($tournament, $game, $sides)
@@ -159,7 +166,7 @@ class BoxscorePdfController extends Controller
         return Carbon::parse($game->scheduled_at)->locale('es')->isoFormat('dddd D [de] MMMM [de] YYYY');
     }
 
-    private function playerName(GameBattingLine $line): string
+    private function playerName(GameBattingLine|GamePitchingLine $line): string
     {
         return $line->player
             ? collect([$line->player->first_name, $line->player->last_name, $line->player->second_last_name])->filter()->implode(' ')
@@ -176,6 +183,45 @@ class BoxscorePdfController extends Controller
 
         [$nextUp, $closed, $dpOuts] = $this->inningEnders($lines, $innings);
 
+        // Casillas de cada renglón (id => entrada => jugadas). Con corredor emergente (runner_order = su renglón en el
+        // lineup del equipo), la casilla del bateador muestra su corrido hasta la base en que lo cambiaron con la
+        // marca PR, y la del corredor "PR2" con el resto del corrido desde esa base (carrera, robos, out o LOB)
+        $cellsByLine = [];
+        foreach ($lines as $line) {
+            foreach ($line->plateAppearances->sortBy('sequence') as $play) {
+                $inning = $play->inning;
+                $runner = $play->runner_order && $play->runner_base
+                    ? $lines->firstWhere('batting_order', $play->runner_order)
+                    : null;
+                if ($runner && $runner->id !== $line->id) {
+                    $base = (int) $play->runner_base;
+                    $steals = GamePlateAppearance::parseSteals($play->stolen_bases);
+                    $before = array_values(array_filter($steals, fn ($stolen) => $stolen <= $base));
+                    $cellsByLine[$line->id][$inning][] = [
+                        'label' => $this->label($play),
+                        'looking' => in_array($play->result, ['KC', 'KDC'], true) && ! $play->notation,
+                        'hit' => in_array($play->result, self::HITS, true),
+                        'rbi' => $play->rbi,
+                        'bases' => $base,
+                        'diamond' => $this->diamond($base, false, $before),
+                        'steals' => $this->stealsLabel($before),
+                        'pr' => true,
+                        'out' => null,
+                        'stranded' => false,
+                    ];
+                    $cellsByLine[$runner->id][$inning][] = ['label' => 'PR'.$base, 'looking' => false, 'hit' => false, 'rbi' => 0]
+                        + $this->runningCell($play, $dpOuts, $closed, $base);
+                } else {
+                    $cellsByLine[$line->id][$inning][] = [
+                        'label' => $this->label($play),
+                        'looking' => in_array($play->result, ['KC', 'KDC'], true) && ! $play->notation,
+                        'hit' => in_array($play->result, self::HITS, true),
+                        'rbi' => $play->rbi,
+                    ] + $this->runningCell($play, $dpOuts, $closed, 0);
+                }
+            }
+        }
+
         $rows = [];
         $slot = 0;
         foreach ($lines as $line) {
@@ -183,33 +229,7 @@ class BoxscorePdfController extends Controller
                 $slot++;
             }
 
-            $cells = [];
-            foreach ($line->plateAppearances->groupBy('inning') as $inning => $appearances) {
-                $cells[$inning] = $appearances->sortBy('sequence')->map(function (GamePlateAppearance $play) use ($dpOuts, $closed, $inning) {
-                    $dpOut = $dpOuts[$play->id] ?? null;
-                    $onBase = $play->bases >= 1 && $play->bases <= 3 && ! $play->out_on_base && ! $dpOut;
-                    $steals = GamePlateAppearance::parseSteals($play->stolen_bases);
-                    $out = match (true) {
-                        $dpOut !== null => trim(($play->dp_notation ?: '').' DP'.(['', '①', '②', '③'][$dpOut] ?? '')),
-                        $play->out_on_base && $play->out_type === 'PK' => trim('PK '.$play->out_notation),
-                        $play->out_on_base && $play->out_type === 'PC' => trim('PC '.$play->out_notation),
-                        $play->out_on_base => $play->out_notation ?: 'Out',
-                        default => null,
-                    };
-
-                    return [
-                        'label' => $this->label($play),
-                        'looking' => in_array($play->result, ['KC', 'KDC'], true) && ! $play->notation,
-                        'hit' => in_array($play->result, self::HITS, true),
-                        'rbi' => $play->rbi,
-                        'bases' => $play->bases,
-                        'diamond' => $play->bases > 0 ? $this->diamond($play->bases, $play->out_on_base || $dpOut !== null, $steals) : null,
-                        'steals' => $steals ? 'SB'.implode('·', array_map(fn ($base) => self::STEAL_SHORT[$base], $steals)) : null,
-                        'out' => $out,
-                        'stranded' => $onBase && in_array($inning, $closed, true),
-                    ];
-                })->values()->all();
-            }
+            $cells = $cellsByLine[$line->id] ?? [];
 
             // Se quedó en turno al cerrar la entrada: su turno pasa a la siguiente
             $next = $nextUp[$line->id] ?? [];
@@ -246,11 +266,88 @@ class BoxscorePdfController extends Controller
             'side' => $side,
             'team' => $game->{"{$side}Team"},
             'rows' => $rows,
+            'pitching' => $this->pitching($game, $teamId),
             'innings' => $inningTotals,
             'columns' => array_values(self::SCORECARD_STATS + ['avg' => 'AVG']),
             'totals' => collect(self::SCORECARD_STATS)->keys()->mapWithKeys(fn ($key) => [$key => $lines->sum($key)])
                 ->put('avg', $this->avg($lines->sum('h'), $lines->sum('ab')))->all(),
         ];
+    }
+
+    /**
+     * Lanzadores del equipo (abridor y relevistas con la entrada y outs en que entraron) y sus totales;
+     * null si no se capturaron.
+     */
+    private function pitching(Game $game, int $teamId): ?array
+    {
+        $lines = $game->pitchingLines->where('team_id', $teamId)->values();
+        if ($lines->isEmpty()) {
+            return null;
+        }
+
+        $value = fn (GamePitchingLine $line, string $key) => match ($key) {
+            'ip' => $line->outs,
+            'er' => $line->er ?? $line->r,
+            default => (int) $line->{$key},
+        };
+
+        $rows = $lines->map(fn (GamePitchingLine $line, int $index) => [
+            'relief' => $index > 0,
+            'name' => $this->playerName($line),
+            'entered' => $index > 0 && $line->entered_inning
+                ? $line->entered_inning.'ª, '.$line->entered_outs.' '.((int) $line->entered_outs === 1 ? 'out' : 'outs')
+                : null,
+            'stats' => collect(self::PITCHING_STATS)->keys()
+                ->map(fn ($key) => $key === 'ip' ? $this->inningsPitched($line->outs) : $value($line, $key))->all(),
+        ])->all();
+
+        return [
+            'columns' => array_values(self::PITCHING_STATS),
+            'rows' => $rows,
+            'totals' => collect(self::PITCHING_STATS)->keys()->map(function ($key) use ($lines, $value) {
+                $sum = $lines->sum(fn ($line) => $value($line, $key));
+
+                return $key === 'ip' ? $this->inningsPitched($sum) : $sum;
+            })->all(),
+        ];
+    }
+
+    /**
+     * Corrido de una jugada en la casilla: diamante, robos, out en base (DP, PK, PC) o LOB.
+     * $from: base en que entró el corredor emergente (su recorrido y sus robos empiezan ahí); 0 = desde home.
+     */
+    private function runningCell(GamePlateAppearance $play, array $dpOuts, array $closed, int $from): array
+    {
+        $dpOut = $dpOuts[$play->id] ?? null;
+        $onBase = $play->bases >= 1 && $play->bases <= 3 && ! $play->out_on_base && ! $dpOut;
+        $steals = array_values(array_filter(GamePlateAppearance::parseSteals($play->stolen_bases), fn ($base) => $base > $from));
+
+        return [
+            'bases' => $play->bases,
+            'diamond' => $play->bases > 0 ? $this->diamond($play->bases, $play->out_on_base || $dpOut !== null, $steals, $from) : null,
+            'steals' => $this->stealsLabel($steals),
+            'pr' => false,
+            'out' => match (true) {
+                $dpOut !== null => trim(($play->dp_notation ?: '').' DP'.(['', '①', '②', '③'][$dpOut] ?? '')),
+                $play->out_on_base && $play->out_type === 'PK' => trim('PK '.$play->out_notation),
+                $play->out_on_base && $play->out_type === 'PC' => trim('PC '.$play->out_notation),
+                $play->out_on_base => $play->out_notation ?: 'Out',
+                default => null,
+            },
+            'stranded' => $onBase && in_array($play->inning, $closed, true),
+        ];
+    }
+
+    // Robos en la casilla: SB2·3
+    private function stealsLabel(array $steals): ?string
+    {
+        return $steals ? 'SB'.implode('·', array_map(fn ($base) => self::STEAL_SHORT[$base], $steals)) : null;
+    }
+
+    // Entradas lanzadas de los outs: 16 = 5.1 (5 entradas y 1 out)
+    private function inningsPitched(int $outs): string
+    {
+        return intdiv($outs, 3).($outs % 3 ? '.'.($outs % 3) : '');
     }
 
     // Promedio de bateo en formato beisbolero: .333, 1.000
@@ -368,13 +465,18 @@ class BoxscorePdfController extends Controller
     // Diamante con el corrido del bateador, con los colores de impresión de The Perfect Boxscore:
     // recorrido azul (verde y relleno si anotó), tramo morado si robó esa base, X roja si fue out en base
     // y punto en la base en que se quedó
-    private function diamond(int $bases, bool $out, array $steals = []): string
+    // $from: base desde la que se dibuja el recorrido (corredor emergente); con aro en esa base si avanzó
+    private function diamond(int $bases, bool $out, array $steals = [], int $from = 0): string
     {
         $points = [[10, 18], [18, 10], [10, 2], [2, 10], [10, 18]];
         $color = $bases === 4 ? '#1e7d46' : '#1f5fbf';
         $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">'
             .'<polygon points="10,2 18,10 10,18 2,10" fill="'.($bases === 4 ? '#c8e6d2' : 'none').'" stroke="#8a939e" stroke-width="1.1"/>';
-        for ($i = 0; $i < min($bases, 4); $i++) {
+        if ($from >= 1 && $from < $bases) {
+            [$x, $y] = $points[$from];
+            $svg .= '<circle cx="'.$x.'" cy="'.$y.'" r="2.6" fill="none" stroke="'.$color.'" stroke-width="1.2"/>';
+        }
+        for ($i = min($from, 4); $i < min($bases, 4); $i++) {
             [$x1, $y1] = $points[$i];
             [$x2, $y2] = $points[$i + 1];
             $svg .= '<line x1="'.$x1.'" y1="'.$y1.'" x2="'.$x2.'" y2="'.$y2.'" stroke="'.(in_array($i + 1, $steals, true) ? '#7b3fb8' : $color).'" stroke-width="2.4" stroke-linecap="round"/>';
