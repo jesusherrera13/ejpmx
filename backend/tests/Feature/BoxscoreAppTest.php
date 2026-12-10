@@ -354,6 +354,40 @@ class BoxscoreAppTest extends TestCase
             ->where('placeholder', 'Emergente')->count()); // el lineup anterior se reemplazó
     }
 
+    public function test_guarda_los_lanzadores_de_la_app_y_los_devuelve(): void
+    {
+        $owner = $this->user();
+        $token = $this->login();
+        $game = $this->seedGame($owner->id);
+        $g = DB::table('games')->find($game);
+        $mora = DB::table('players')->where('first_name', 'Yobi')->value('id');
+        $stats = ['outs' => 3, 'h' => 1, 'singles' => 0, 'doubles' => 0, 'triples' => 0, 'hr' => 1, 'r' => 2,
+            'so' => 1, 'bb' => 0, 'hbp' => 0];
+        $payload = $this->scorecardPayload($game) + ['pitching' => [
+            ['team_id' => $g->home_team_id, 'player_id' => $mora, 'placeholder' => null, 'entered_inning' => null,
+             'entered_outs' => null, 'er' => 1, 'pitches' => 45, 'balks' => 0] + $stats,
+            ['team_id' => $g->home_team_id, 'player_id' => null, 'placeholder' => 'Relevista 1', 'entered_inning' => 3,
+             'entered_outs' => 2, 'er' => null, 'pitches' => 0, 'balks' => 1] + array_map(fn () => 0, $stats),
+        ]];
+
+        $this->putJson("/api/boxscore/games/$game", $payload, $this->auth($token))
+            ->assertOk()
+            ->assertJsonPath('data.home.pitching.0.name', 'Yobi Mora')
+            ->assertJsonPath('data.home.pitching.0.er', 1)
+            ->assertJsonPath('data.home.pitching.0.pitches', 45)
+            ->assertJsonPath('data.home.pitching.1.name', 'Relevista 1')
+            ->assertJsonPath('data.home.pitching.1.entered_inning', 3)
+            ->assertJsonPath('data.home.pitching.1.entered_outs', 2)
+            ->assertJsonPath('data.home.pitching.1.balks', 1)
+            ->assertJsonPath('data.away.pitching', []);
+        $this->assertSame(2, DB::table('game_pitching_lines')->where('game_id', $game)->count());
+        $this->assertSame(3, DB::table('game_pitching_lines')->where('game_id', $game)->where('player_id', $mora)->value('outs'));
+
+        // Sin "pitching" (versiones de la app sin lanzadores) se conservan los guardados
+        $this->putJson("/api/boxscore/games/$game", $this->scorecardPayload($game), $this->auth($token))->assertOk();
+        $this->assertSame(2, DB::table('game_pitching_lines')->where('game_id', $game)->count());
+    }
+
     public function test_guardar_rechaza_jugador_repetido_y_de_otro_usuario(): void
     {
         $owner = $this->user();

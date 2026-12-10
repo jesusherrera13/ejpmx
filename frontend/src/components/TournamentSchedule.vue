@@ -84,7 +84,7 @@
                     <v-btn v-bind="menuProps" icon="mdi-dots-vertical" size="x-small" variant="text" color="grey-darken-1" title="Opciones" />
                   </template>
                   <v-list density="compact" class="py-1">
-                    <v-list-item prepend-icon="mdi-pencil" title="Editar" @click="emit('edit', series)" />
+                    <v-list-item v-if="showEdit" prepend-icon="mdi-pencil" title="Editar" @click="emit('edit', series)" />
                     <v-list-item v-if="showBoxscore" prepend-icon="mdi-clipboard-text-outline" title="Boxscore" @click="emit('boxscore', series)" />
                   </v-list>
                 </v-menu>
@@ -113,7 +113,7 @@
                     <v-btn v-bind="menuProps" icon="mdi-dots-vertical" size="x-small" variant="text" color="grey-darken-1" title="Opciones" />
                   </template>
                   <v-list density="compact" class="py-1">
-                    <v-list-item prepend-icon="mdi-pencil" title="Editar" @click="emit('edit', game)" />
+                    <v-list-item v-if="showEdit" prepend-icon="mdi-pencil" title="Editar" @click="emit('edit', game)" />
                     <v-list-item v-if="showBoxscore" prepend-icon="mdi-clipboard-text-outline" title="Boxscore" @click="emit('boxscore', game)" />
                   </v-list>
                 </v-menu>
@@ -140,6 +140,8 @@ const props = defineProps({
   emptyText: { type: String, default: 'El torneo aún no tiene calendario.' },
   // Menú de opciones (Editar, Boxscore) en cada renglón
   showActions: { type: Boolean, default: false },
+  // En el calendario del panel solo se abre el box score
+  showEdit: { type: Boolean, default: true },
   // En la vista previa (calendario sin guardar) solo se edita
   showBoxscore: { type: Boolean, default: true }
 })

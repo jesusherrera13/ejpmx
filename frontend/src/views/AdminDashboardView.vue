@@ -9,6 +9,13 @@
         <span class="d-none d-sm-inline">Panel de Administración</span>
       </div>
 
+      <!-- Secciones del sitio público, igual que en su barra -->
+      <div class="d-none d-lg-flex ga-2 align-center ml-6">
+        <v-btn v-for="link in mainLinks" :key="link.title" :to="link.to" variant="text" class="text-capitalize font-weight-bold text-body-2 text-white">
+          {{ link.title }}
+        </v-btn>
+      </div>
+
       <v-spacer></v-spacer>
 
       <!-- Botón de regreso al sitio público -->
@@ -320,6 +327,9 @@
               :byes="gamesStore.byes"
               :loading="gamesStore.loading"
               :empty-text="calendarTournamentId ? 'El torneo aún no tiene calendario. Genéralo desde Torneos > Configuración.' : 'Selecciona un torneo para ver sus partidos.'"
+              show-actions
+              :show-edit="false"
+              @boxscore="openBoxscore"
             />
           </div>
 
@@ -702,6 +712,7 @@ import { usePlayersStore } from '@/stores/players'
 import { useTournamentsStore } from '@/stores/tournaments'
 import { useGamesStore } from '@/stores/games'
 import TournamentSchedule from '@/components/TournamentSchedule.vue'
+import { mainLinks } from '@/utils/siteLinks'
 import StandingsTable from '@/components/StandingsTable.vue'
 import BattingStatsTable from '@/components/BattingStatsTable.vue'
 import { parseDate } from '@/utils/dates'
@@ -1076,7 +1087,8 @@ watch(activeTab, (newTab) => {
 
 // Módulos Calendario y Posiciones: comparten el torneo seleccionado
 const usesTournamentPicker = computed(() => ['calendario', 'posiciones', 'estadisticas'].includes(activeTab.value))
-const calendarTournamentId = ref(null)
+// ?torneo= lo trae al regresar del box score
+const calendarTournamentId = ref(route.query.torneo ? Number(route.query.torneo) : null)
 watch(calendarTournamentId, (tournamentId) => {
   if (!tournamentId) return
   if (activeTab.value === 'posiciones') {
@@ -1089,6 +1101,16 @@ watch(calendarTournamentId, (tournamentId) => {
     gamesStore.fetchGames(tournamentId)
   }
 })
+
+// El box score se captura en su propia página; ?from=calendario hace que Volver regrese aquí
+const openBoxscore = (item) => {
+  // Una serie agrupa varios partidos: el box score es de cada partido
+  if (item.games) {
+    notify.warning('Para abrir el box score cambia a la vista Partidos')
+    return
+  }
+  router.push({ name: 'GameBoxscore', params: { id: calendarTournamentId.value, gameId: item.id }, query: { from: 'calendario' } })
+}
 
 // Módulo Posiciones: tabla calculada con los partidos jugados hasta la fecha elegida
 const standingsDate = ref(null)

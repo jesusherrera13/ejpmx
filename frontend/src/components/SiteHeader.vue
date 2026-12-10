@@ -131,6 +131,7 @@
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import ScoresTicker from '@/components/ScoresTicker.vue'
+import { mainLinks } from '@/utils/siteLinks'
 
 defineProps({
   // El marcador de partidos debajo de la barra (se puede ocultar en páginas que no lo necesiten)
@@ -140,14 +141,6 @@ defineProps({
 const router = useRouter()
 const authStore = useAuthStore()
 
-// Secciones del portal (las que aún no tienen página quedan sin enlace)
-const mainLinks = [
-  { title: 'RESULTADOS', to: { name: 'Results' } },
-  { title: 'POSICIONES', to: { name: 'Standings' } },
-  { title: 'CALENDARIO', to: { name: 'Results' } },
-  { title: 'ESTADÍSTICAS' },
-  { title: 'JUGADORES' },
-]
 
 const handleLogout = async () => {
   try {

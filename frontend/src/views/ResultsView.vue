@@ -282,8 +282,11 @@ const innings = (game: PublicGame) => {
 }
 const inningValue = (game: PublicGame, side: 'away' | 'home', inning: number) => {
   const value = game[side].line?.[inning - 1]
-  // Entrada sin jugar (p. ej. la parte baja de la última con el local ganando)
-  return value === null || value === undefined ? (side === 'home' && game.status === 'final' ? 'X' : '–') : value
+  if (value !== null && value !== undefined) return value
+  // X: el local no batea la última entrada porque ya iba ganando; cualquier otra entrada sin captura, "–"
+  const isLastHome = side === 'home' && inning === (game.home.line?.length ?? 0)
+  const awayBatted = game.away.line?.[inning - 1] !== null && game.away.line?.[inning - 1] !== undefined
+  return isLastHome && awayBatted && game.status === 'final' ? 'X' : '–'
 }
 
 // ---- Navegación (todo pasa por la URL) ----

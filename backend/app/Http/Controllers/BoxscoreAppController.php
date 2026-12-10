@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Game;
 use App\Models\GameBattingLine;
+use App\Models\GamePitchingLine;
 use App\Models\GamePlateAppearance;
 use App\Models\Player;
 use App\Models\Team;
@@ -126,6 +127,7 @@ class BoxscoreAppController extends Controller
             'battingLines' => fn ($q) => $q->orderBy('batting_order')->orderBy('is_substitute')->orderBy('id'),
             'battingLines.plateAppearances' => fn ($q) => $q->orderBy('inning')->orderBy('sequence'),
             'battingLines.player' => fn ($q) => $q->withTrashed(),
+            'pitchingLines.player' => fn ($q) => $q->withTrashed(),
         ]);
         $rosters = $this->rosterPlayers($tournament, [$game->away_team_id, $game->home_team_id]);
 
@@ -166,6 +168,8 @@ class BoxscoreAppController extends Controller
                         'out_on_base' => (bool) $pa->out_on_base,
                         'out_type' => $pa->out_type,
                         'out_notation' => $pa->out_notation,
+                        // Renglón del bateador en cuyo turno fue el out en base (p. ej. corredor forzado en un FC)
+                        'out_during_order' => $pa->out_during_order,
                         'stolen_bases' => $pa->stolen_bases,
                         'dp_runner_order' => $pa->dp_runner_order,
                         'dp_notation' => $pa->dp_notation,
@@ -176,10 +180,24 @@ class BoxscoreAppController extends Controller
                     return $line;
                 });
 
+            // Lanzadores (abridor primero). Lo que recibieron lo recalcula la app de los turnos del contrario;
+            // de aquí solo toma quién es, cuándo entró y lo capturado a mano (ER, lanzamientos y balks)
+            $pitching = $game->pitchingLines->where('team_id', $team->id)->values()
+                ->map(fn (GamePitchingLine $l) => [
+                    'player_id' => $l->player_id,
+                    'name' => $l->player ? $this->playerName($l->player) : (string) $l->placeholder,
+                    'entered_inning' => $l->entered_inning,
+                    'entered_outs' => $l->entered_outs,
+                    'er' => $l->er,
+                    'pitches' => (int) $l->pitches,
+                    'balks' => (int) $l->balks,
+                ]);
+
             return [
                 'team' => $this->teamData($team),
                 'roster' => $rosters[$team->id] ?? [],
                 'batting' => $batting,
+                'pitching' => $pitching,
             ];
         };
 
@@ -196,7 +214,8 @@ class BoxscoreAppController extends Controller
      * Guarda el scorecard capturado en la app (lineup y jugadas de ambos equipos). Usa la misma
      * validación y los mismos cálculos que la captura Scorecard de la web (BoxscoreController,
      * modo "scorecard"): roster, jugadores repetidos, estadísticas, R, H y carreras por entrada.
-     * El lineup del partido se reemplaza completo; los lanzadores se conservan.
+     * El lineup del partido se reemplaza completo. Los lanzadores se reemplazan solo si llega "pitching"
+     * (las versiones de la app sin lanzadores no lo mandan y se conservan los capturados en la web).
      */
     public function save(Request $request, Game $game): JsonResponse
     {
@@ -204,7 +223,6 @@ class BoxscoreAppController extends Controller
         $this->ensureOwner($tournament);
 
         $request->merge(['mode' => 'scorecard']);
-        $request->request->remove('pitching'); // la app aún no captura lanzadores
         app(BoxscoreController::class)->update($request, $tournament, $game);
 
         return $this->game($game->fresh());

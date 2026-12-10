@@ -413,6 +413,7 @@ class BoxscorePdfController extends Controller
 
             $outs = 0;
             $last = null;
+            $countedOuts = [];
             foreach ($ordered as $index => $play) {
                 // DP: el corredor indicado (si seguía en base) es out antes que el bateador
                 if ($play->result === 'DP' && $play->dp_runner_order) {
@@ -425,7 +426,22 @@ class BoxscorePdfController extends Controller
                         $dpOuts[$runner->id] = min($outs, 3);
                     }
                 }
-                $outs += (GamePlateAppearance::OUTS[$play->result] ?? 0) + ($play->out_on_base ? 1 : 0);
+                // Outs en base que fueron en este turno: los que lo indican (out_during_order, p. ej. el corredor
+                // forzado en una bola ocupada) y el propio bateador si no se indicó en qué turno
+                $runnerOuts = collect(array_slice($ordered, 0, $index + 1))->filter(function ($item) use ($play, $lines, &$countedOuts) {
+                    if (! $item->out_on_base || isset($countedOuts[$item->id])) {
+                        return false;
+                    }
+                    $during = $item->out_during_order ? ($lines[$item->out_during_order - 1] ?? null) : null;
+
+                    $here = $during ? $during->id === $play->game_batting_line_id : $item->id === $play->id;
+                    if ($here) {
+                        $countedOuts[$item->id] = true;
+                    }
+
+                    return $here;
+                })->count();
+                $outs += (GamePlateAppearance::OUTS[$play->result] ?? 0) + $runnerOuts;
                 $last = $play;
                 if ($outs >= 3) {
                     break;
