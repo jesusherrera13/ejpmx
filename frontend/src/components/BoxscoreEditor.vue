@@ -1737,11 +1737,11 @@ const overriddenPhoto = (kind, id, url) => {
   return key in photoOverrides.value ? photoOverrides.value[key] : url || null
 }
 
-// Jugadores como "Apellidos Nombres" (apellido paterno, materno y nombres), ordenados por apellidos
+// Jugadores como "Nombre Apellido1 Apellido2", ordenados por ese nombre
 const players = computed(() => (props.boxscore?.players || [])
   .map(player => ({
     id: player.id,
-    name: [player.last_name, player.second_last_name, player.first_name].filter(Boolean).join(' '),
+    name: [player.first_name, player.last_name, player.second_last_name].filter(Boolean).join(' '),
     photo_url: overriddenPhoto('photo', player.id, player.photo_url),
     card_photo_url: overriddenPhoto('card', player.id, player.card_photo_url)
   }))

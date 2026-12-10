@@ -1,92 +1,8 @@
 <template>
   <v-app class="bg-admin-grey">
     
-    <!-- 1. BARRA SUPERIOR DEL PANEL -->
-    <v-app-bar flat color="brand-blue" class="px-2 px-md-4" height="64">
-      <v-app-bar-nav-icon color="white" aria-label="Menú" @click="toggleDrawer" />
-      <div class="font-weight-black text-white text-h6 d-flex align-center flex-shrink-0 ml-1">
-        <v-icon icon="mdi-shield-crown" color="white" class="mr-2" size="26" />
-        <span class="d-none d-sm-inline">Panel de Administración</span>
-      </div>
-
-      <!-- Secciones del sitio público, igual que en su barra -->
-      <div class="d-none d-lg-flex ga-2 align-center ml-6">
-        <v-btn v-for="link in mainLinks" :key="link.title" :to="link.to" variant="text" class="text-capitalize font-weight-bold text-body-2 text-white">
-          {{ link.title }}
-        </v-btn>
-      </div>
-
-      <v-spacer></v-spacer>
-
-      <!-- Botón de regreso al sitio público -->
-      <v-btn to="/" variant="text" size="small" class="text-capitalize font-weight-bold text-white mr-2" prepend-icon="mdi-arrow-left">
-        Volver al Sitio
-      </v-btn>
-
-      <!-- Menú de Usuario -->
-      <v-menu :close-on-content-click="false" location="bottom end" transition="scale-transition">
-        <template v-slot:activator="{ props }">
-          <v-avatar v-bind="props" color="secondary" class="cursor-pointer text-white font-weight-bold elevation-1" size="36">
-            {{ authStore.user?.initial || 'U' }}
-          </v-avatar>
-        </template>
-
-        <v-card width="300" class="mt-2 rounded-xl pa-4 menu-container-mini" flat elevation="4">
-          <div class="text-center pt-1">
-            <div class="text-caption text-grey-darken-2 font-weight-medium">{{ authStore.user?.email }}</div>
-            <h3 class="text-body-1 font-weight-bold text-grey-darken-4 my-2">¡Hola, {{ authStore.user?.name }}!</h3>
-            <v-divider class="my-2"></v-divider>
-            <v-btn block variant="flat" size="small" class="text-capitalize rounded-pill justify-start px-3 custom-menu-btn" @click="handleLogout">
-              <v-icon icon="mdi-logout" size="18" class="mr-2 text-grey-darken-3" />
-              <span class="text-caption font-weight-medium text-grey-darken-3">Cerrar sesión</span>
-            </v-btn>
-          </div>
-        </v-card>
-      </v-menu>
-    </v-app-bar>
-
-    <!-- MENÚ LATERAL DE MÓDULOS (fijo en escritorio, desplegable en pantallas chicas) -->
-    <v-navigation-drawer
-      v-model="drawer"
-      :rail="rail && !mobile"
-      :temporary="mobile"
-      :permanent="!mobile"
-      width="256"
-      class="admin-drawer"
-    >
-      <v-list density="compact" nav class="py-3">
-        <template v-for="group in menuGroups" :key="group.title">
-          <v-list-subheader v-if="!rail || mobile" class="text-uppercase text-caption font-weight-bold">
-            {{ group.title }}
-          </v-list-subheader>
-          <v-divider v-else class="my-2" />
-          <v-list-item
-            v-for="item in group.items"
-            :key="item.id"
-            :prepend-icon="item.icon"
-            :title="item.title"
-            :active="activeTab === item.id"
-            color="primary"
-            rounded="lg"
-            class="mb-1"
-            @click="selectModule(item.id)"
-          >
-            <v-tooltip v-if="rail && !mobile" activator="parent" location="end">{{ item.title }}</v-tooltip>
-          </v-list-item>
-        </template>
-      </v-list>
-      <template v-if="!mobile" v-slot:append>
-        <v-divider />
-        <v-list density="compact" nav>
-          <v-list-item
-            :prepend-icon="rail ? 'mdi-chevron-double-right' : 'mdi-chevron-double-left'"
-            :title="rail ? '' : 'Contraer menú'"
-            rounded="lg"
-            @click="rail = !rail"
-          />
-        </v-list>
-      </template>
-    </v-navigation-drawer>
+    <!-- 1. BARRA SUPERIOR Y MENÚ LATERAL DEL PANEL -->
+    <AdminShell :active="activeTab" :route-modules="false" @select="selectModule" />
 
     <!-- 2. ÁREA DE CONTENIDO PRINCIPAL -->
     <v-main>
@@ -702,7 +618,6 @@
 
 <script setup>
 import { ref, computed, watch, onMounted } from 'vue'
-import { useDisplay } from 'vuetify'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useUsersStore } from '@/stores/users'
@@ -712,7 +627,8 @@ import { usePlayersStore } from '@/stores/players'
 import { useTournamentsStore } from '@/stores/tournaments'
 import { useGamesStore } from '@/stores/games'
 import TournamentSchedule from '@/components/TournamentSchedule.vue'
-import { mainLinks } from '@/utils/siteLinks'
+import AdminShell from '@/components/AdminShell.vue'
+import { allowedAdminItems } from '@/utils/adminMenu'
 import StandingsTable from '@/components/StandingsTable.vue'
 import BattingStatsTable from '@/components/BattingStatsTable.vue'
 import { parseDate } from '@/utils/dates'
@@ -795,69 +711,21 @@ const showBlogModal = ref(false) // Nuevo estado para el modal de Blog
 const showSponsorModal = ref(false)
 const showAdModal = ref(false)
 
-// Menú lateral: fijo (y contraíble) en escritorio, desplegable en pantallas chicas
-const { mobile } = useDisplay()
-const drawer = ref(!mobile.value)
-const rail = ref(false)
-watch(mobile, (isMobile) => { drawer.value = !isMobile })
-const toggleDrawer = () => {
-  if (mobile.value) drawer.value = !drawer.value
-  else rail.value = !rail.value
-}
+// Módulo elegido en el menú lateral (AdminShell)
 const selectModule = (id) => {
   activeTab.value = id
-  if (mobile.value) drawer.value = false
 }
 
-// Menú de navegación
-const menuItems = ref([
-  { id: 'usuarios', title: 'Usuarios', icon: 'mdi-account-group', group: 'Administración' },
-  { id: 'roles', title: 'Roles', icon: 'mdi-card-account-details', group: 'Administración' },
-  { id: 'equipos', title: 'Equipos', icon: 'mdi-shield-home', group: 'Liga' },
-  { id: 'jugadores', title: 'Jugadores', icon: 'mdi-account-badge', group: 'Liga' },
-  { id: 'torneos', title: 'Torneos', icon: 'mdi-trophy', group: 'Liga' },
-  { id: 'calendario', title: 'Calendario', icon: 'mdi-calendar-month', group: 'Liga' },
-  { id: 'posiciones', title: 'Posiciones', icon: 'mdi-format-list-numbered', group: 'Liga' },
-  { id: 'estadisticas', title: 'Estadísticas', icon: 'mdi-chart-box-outline', group: 'Liga' },
-  { id: 'blog', title: 'Blog de Noticias', icon: 'mdi-newspaper-variant-outline', group: 'Contenido' },
-  { id: 'publicidad', title: 'Publicidad', icon: 'mdi-bullhorn-outline', group: 'Contenido' },
-  { id: 'patrocinadores', title: 'Patrocinadores', icon: 'mdi-handshake-outline', group: 'Contenido' }
-])
-
+// Módulos que ve el usuario según su rol (los mismos del menú lateral)
 const filteredMenuItems = computed(() => {
-  const user = authStore.user;
-
+  const user = authStore.user
   if (!user || !user.roles || user.roles.length === 0) {
     router.push('/') // Redirigir a la página principal
     return []
   }
-
-  if (!user) return []
-  if (user.roles[0].id == 1) return menuItems.value
-
-  let allowedIds = []
-  if (user.roles[0].id == 2) {
-    allowedIds.push('equipos','jugadores','torneos','calendario','posiciones','estadisticas','blog','publicidad','patrocinadores')
-  }
-  else if (user.roles[0].id == 3) {
-    allowedIds.push('blog')
-  }
-  if (!allowedIds.includes(activeTab.value)) activeTab.value = allowedIds[0]
-  return menuItems.value.filter(item => allowedIds.includes(item.id))
-})
-
-// Módulos agrupados para el menú lateral (en el orden de menuItems)
-const menuGroups = computed(() => {
-  const groups = []
-  for (const item of filteredMenuItems.value) {
-    let group = groups.find(g => g.title === item.group)
-    if (!group) {
-      group = { title: item.group, items: [] }
-      groups.push(group)
-    }
-    group.items.push(item)
-  }
-  return groups
+  const items = allowedAdminItems(user)
+  if (items.length && !items.some(item => item.id === activeTab.value)) activeTab.value = items[0].id
+  return items
 })
 
 const currentModule = computed(() => {
@@ -1460,11 +1328,6 @@ const handleSaveBlog = async ({ data, isEditing, closeModal, onError }) => {
   }
 }
 
-const handleLogout = async () => {
-  await authStore.logout()
-  router.push('/')
-}
-
 // Portada de la tarjeta: miniatura de YouTube para videos; si no, la imagen guardada (o nada)
 const isVideoPost = (item) => item.content_type?.slug === 'video' || (!item.content_type && !!item.video_url)
 const getCoverImage = (item) => (isVideoPost(item) ? videoThumbnail(item.video_url, item.image_url) : item.image_url) || undefined
@@ -1477,10 +1340,6 @@ const getCoverImage = (item) => (isVideoPost(item) ? videoThumbnail(item.video_u
 
 .border-bottom {
   border-bottom: 1px solid #e2e8f0 !important;
-}
-
-.admin-drawer {
-  border-right: 1px solid #e4e4ea !important;
 }
 
 .ad-filter {
@@ -1531,16 +1390,6 @@ const getCoverImage = (item) => (isVideoPost(item) ? videoThumbnail(item.video_u
 
 .admin-data-table :deep(.v-data-table-footer) {
   font-size: 0.8125rem;
-}
-
-.menu-container-mini {
-  background-color: #f0f4f9 !important;
-  border: 1px solid #e1e4e8;
-}
-
-.custom-menu-btn {
-  background-color: #ffffff !important;
-  border: 1px solid #e1e4e8 !important;
 }
 
 .text-xxs {
