@@ -4,52 +4,47 @@
   <!-- Tema claro fijo, como la configuración del torneo -->
   <v-app class="bg-admin-grey" theme="ejp">
 
-    <!-- BARRA SUPERIOR -->
-    <v-app-bar flat color="brand-blue" class="px-4" height="64">
-      <div class="font-weight-black text-white text-h6 d-flex align-center">
-        <v-icon icon="mdi-shield-crown" color="white" class="mr-2" size="26" />
-        Panel de Administración
-      </div>
+    <!-- BARRA SUPERIOR Y MENÚ LATERAL DEL PANEL -->
+    <AdminShell :active="fromDashboard ? 'calendario' : 'torneos'">
+      <template v-slot:actions>
+        <!-- Estado del autoguardado -->
+        <div class="save-status text-white mr-3" :title="saveError || ''">
+          <template v-if="saveState === 'saving'">
+            <v-progress-circular indeterminate size="14" width="2" color="white" class="mr-1" />Guardando…
+          </template>
+          <template v-else-if="saveState === 'pending'">
+            <v-icon icon="mdi-content-save-edit-outline" size="16" class="mr-1" />Cambios por guardar…
+          </template>
+          <template v-else-if="saveState === 'saved'">
+            <v-icon icon="mdi-check-circle-outline" size="16" class="mr-1" />Guardado{{ savedAt ? ` · ${savedAt}` : '' }}
+          </template>
+          <template v-else-if="saveState === 'error'">
+            <v-icon icon="mdi-alert-circle-outline" size="16" class="mr-1" />Error al guardar
+            <v-btn variant="text" size="x-small" color="white" class="text-none font-weight-bold ml-1" @click="retrySave">Reintentar</v-btn>
+          </template>
+        </div>
 
-      <v-spacer></v-spacer>
+        <!-- Actualización automática: cambios guardados desde otro lado (The Perfect Boxscore u otra pestaña) -->
+        <div
+          v-if="remoteUpdatedAt"
+          class="save-status text-white mr-3"
+          :title="`El box score se actualiza solo cada ${POLL_MS / 1000} segundos con lo que se guarde desde The Perfect Boxscore u otra pestaña`"
+        >
+          <v-icon icon="mdi-sync" size="16" class="mr-1" />Actualizado · {{ remoteUpdatedAt }}
+        </div>
 
-      <!-- Estado del autoguardado -->
-      <div class="save-status text-white mr-3" :title="saveError || ''">
-        <template v-if="saveState === 'saving'">
-          <v-progress-circular indeterminate size="14" width="2" color="white" class="mr-1" />Guardando…
-        </template>
-        <template v-else-if="saveState === 'pending'">
-          <v-icon icon="mdi-content-save-edit-outline" size="16" class="mr-1" />Cambios por guardar…
-        </template>
-        <template v-else-if="saveState === 'saved'">
-          <v-icon icon="mdi-check-circle-outline" size="16" class="mr-1" />Guardado{{ savedAt ? ` · ${savedAt}` : '' }}
-        </template>
-        <template v-else-if="saveState === 'error'">
-          <v-icon icon="mdi-alert-circle-outline" size="16" class="mr-1" />Error al guardar
-          <v-btn variant="text" size="x-small" color="white" class="text-none font-weight-bold ml-1" @click="retrySave">Reintentar</v-btn>
-        </template>
-      </div>
-
-      <!-- Actualización automática: cambios guardados desde otro lado (The Perfect Boxscore u otra pestaña) -->
-      <div
-        v-if="remoteUpdatedAt"
-        class="save-status text-white mr-3"
-        :title="`El box score se actualiza solo cada ${POLL_MS / 1000} segundos con lo que se guarde desde The Perfect Boxscore u otra pestaña`"
-      >
-        <v-icon icon="mdi-sync" size="16" class="mr-1" />Actualizado · {{ remoteUpdatedAt }}
-      </div>
-
-      <v-btn
-        variant="text"
-        size="small"
-        class="text-capitalize font-weight-bold text-white"
-        prepend-icon="mdi-arrow-left"
-        :loading="leaving"
-        @click="goBack"
-      >
-        {{ fromDashboard ? 'Volver al calendario' : 'Volver al torneo' }}
-      </v-btn>
-    </v-app-bar>
+        <v-btn
+          variant="text"
+          size="small"
+          class="text-capitalize font-weight-bold text-white"
+          prepend-icon="mdi-arrow-left"
+          :loading="leaving"
+          @click="goBack"
+        >
+          {{ fromDashboard ? 'Volver al calendario' : 'Volver al torneo' }}
+        </v-btn>
+      </template>
+    </AdminShell>
 
     <v-main>
       <v-container class="pa-6" fluid>
@@ -97,6 +92,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
+import AdminShell from '@/components/AdminShell.vue'
 import BoxscoreEditor from '@/components/BoxscoreEditor.vue'
 import { useGamesStore } from '@/stores/games'
 import { getErrorMessage } from '@/utils/errors'

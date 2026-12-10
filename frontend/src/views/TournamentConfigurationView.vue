@@ -4,25 +4,20 @@
   <!-- Tema claro fijo: con el tema del sistema en oscuro los campos quedaban blancos sobre blanco -->
   <v-app class="bg-admin-grey" theme="ejp">
 
-    <!-- BARRA SUPERIOR -->
-    <v-app-bar flat color="brand-blue" class="px-4" height="64">
-      <div class="font-weight-black text-white text-h6 d-flex align-center">
-        <v-icon icon="mdi-shield-crown" color="white" class="mr-2" size="26" />
-        Panel de Administración
-      </div>
-
-      <v-spacer></v-spacer>
-
-      <v-btn
-        :to="{ name: 'AdminDashboard', query: { tab: 'torneos' } }"
-        variant="text"
-        size="small"
-        class="text-capitalize font-weight-bold text-white"
-        prepend-icon="mdi-arrow-left"
-      >
-        Volver a Torneos
-      </v-btn>
-    </v-app-bar>
+    <!-- BARRA SUPERIOR Y MENÚ LATERAL DEL PANEL -->
+    <AdminShell active="torneos">
+      <template v-slot:actions>
+        <v-btn
+          :to="{ name: 'AdminDashboard', query: { tab: 'torneos' } }"
+          variant="text"
+          size="small"
+          class="text-capitalize font-weight-bold text-white"
+          prepend-icon="mdi-arrow-left"
+        >
+          Volver a Torneos
+        </v-btn>
+      </template>
+    </AdminShell>
 
     <v-main>
       <!-- Carga inicial del torneo, sus equipos y su calendario: cubre el contenido sin transición -->
@@ -611,6 +606,7 @@ import { useGamesStore } from '@/stores/games'
 import { useNotificationsStore } from '@/stores/notifications'
 import { getErrorMessage } from '@/utils/errors'
 import { formatDate, parseDate, toIsoDate } from '@/utils/dates'
+import AdminShell from '@/components/AdminShell.vue'
 import TournamentSchedule from '@/components/TournamentSchedule.vue'
 import GameFormModal from '@/components/GameFormModal.vue'
 import TeamRosterModal from '@/components/TeamRosterModal.vue'
