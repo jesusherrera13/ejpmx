@@ -355,8 +355,8 @@ class BoxscoreController extends Controller
                 $innings = [];
                 for ($inning = 1; $inning <= $validated['innings']; $inning++) {
                     $inningAppearances = $teamAppearances->where('inning', $inning);
-                    // X: el local no batea la última entrada
-                    $innings[] = $side === 'home' && $inning === $validated['innings'] && $inningAppearances->isEmpty()
+                    // null: entrada sin turnos capturados ("–"; X si es la última del local)
+                    $innings[] = $inningAppearances->isEmpty()
                         ? null
                         : $inningAppearances->where('scored', true)->count();
                 }

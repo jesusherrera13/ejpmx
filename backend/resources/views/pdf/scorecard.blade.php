@@ -83,7 +83,7 @@
                             <td class="team">{{ $game->{"{$side}Team"}->name }}</td>
                             @for ($inning = 1; $inning <= $innings; $inning++)
                                 @php($runs = $game->line_score[$side][$inning - 1] ?? null)
-                                <td>{{ $runs === null ? (array_key_exists($inning - 1, $game->line_score[$side] ?? []) ? 'X' : '–') : $runs }}</td>
+                                <td>{{ $runs ?? ($side === 'home' && $inning === count($game->line_score['home'] ?? []) && ($game->line_score['away'][$inning - 1] ?? null) !== null ? 'X' : '–') }}</td>
                             @endfor
                             <td class="total">{{ $game->{"{$side}_score"} ?? 0 }}</td>
                             <td class="total">{{ $game->{"{$side}_hits"} ?? 0 }}</td>

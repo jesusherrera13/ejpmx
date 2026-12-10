@@ -47,7 +47,7 @@
         :loading="leaving"
         @click="goBack"
       >
-        Volver al torneo
+        {{ fromDashboard ? 'Volver al calendario' : 'Volver al torneo' }}
       </v-btn>
     </v-app-bar>
 
@@ -61,7 +61,7 @@
           </router-link>
           <span class="text-subtitle-1 text-grey mx-2">/</span>
           <router-link :to="tournamentRoute" class="text-subtitle-1 text-primary text-decoration-none">
-            Calendario del torneo
+            {{ fromDashboard ? 'Calendario' : 'Calendario del torneo' }}
           </router-link>
           <span class="text-subtitle-1 text-grey mx-2">/</span>
           <h1 class="text-subtitle-1 font-weight-bold text-grey-darken-4">Box Score</h1>
@@ -96,7 +96,7 @@
 
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
-import { useRouter, onBeforeRouteLeave } from 'vue-router'
+import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import BoxscoreEditor from '@/components/BoxscoreEditor.vue'
 import { useGamesStore } from '@/stores/games'
 import { getErrorMessage } from '@/utils/errors'
@@ -108,6 +108,7 @@ const props = defineProps({
 })
 
 const router = useRouter()
+const route = useRoute()
 const gamesStore = useGamesStore()
 
 const editor = ref(null)
@@ -115,8 +116,11 @@ const boxscoreData = ref(null)
 const isLoading = ref(false)
 const loadError = ref('')
 
-// Al regresar se abre la configuración del torneo en el calendario, donde está el partido
-const tournamentRoute = computed(() => ({ name: 'TournamentConfiguration', params: { id: props.id }, query: { tab: 'calendario' } }))
+// Al regresar se abre el calendario de donde se llegó: el del panel (?from=calendario) o la configuración del torneo
+const fromDashboard = computed(() => route.query.from === 'calendario')
+const tournamentRoute = computed(() => fromDashboard.value
+  ? { name: 'AdminDashboard', query: { tab: 'calendario', torneo: props.id } }
+  : { name: 'TournamentConfiguration', params: { id: props.id }, query: { tab: 'calendario' } })
 
 const loadBoxscore = async () => {
   isLoading.value = true

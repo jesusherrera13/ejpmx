@@ -408,13 +408,13 @@
                     <th v-if="!slimActive" class="position">Pos</th>
                     <template v-if="mode === 'scorecard'">
                       <th
-                        v-for="inning in visibleInnings"
-                        :key="`inning-${inning}`"
+                        v-for="{ inning, round, key, label } in visibleColumns"
+                        :key="key"
                         class="sc-inning"
                         :class="`sc-inning--${inningState(battingSide, inning)}`"
-                        :title="INNING_STATES[inningState(battingSide, inning)]"
+                        :title="round > 1 ? `Sigue la ${inning}ª entrada: el orden al bat dio la vuelta (${round}ª vuelta)` : INNING_STATES[inningState(battingSide, inning)]"
                       >
-                        {{ inning }}
+                        {{ label }}
                       </th>
                     </template>
                     <th v-for="column in battingColumns" :key="column.key" :title="column.title" :class="{ derived: column.derived }">{{ column.label }}</th>
@@ -488,29 +488,29 @@
                     </td>
                     <template v-if="mode === 'scorecard'">
                       <td
-                        v-for="inning in visibleInnings"
-                        :key="`inning-${inning}`"
+                        v-for="{ inning, round, key } in visibleColumns"
+                        :key="key"
                         class="sc-cell"
                         :class="[
                           `sc-cell--${inningState(battingSide, inning)}`,
-                          cellViews(line, inning).length === 1 ? `sc-cell--style-${playStyle(cellViews(line, inning)[0])}` : '',
+                          cellViews(line, inning, round).length === 1 ? `sc-cell--style-${playStyle(cellViews(line, inning, round)[0])}` : '',
                           {
-                            'sc-cell--active': panelTurn && panelTurn.line === line && panelTurn.inning === inning,
-                            'sc-cell--empty': cellViews(line, inning).length === 0,
-                            'sc-cell--played': cellViews(line, inning).length > 0,
-                            'sc-cell--unused': isUnusedCell(battingSide, line, inning) || isInactiveCell(battingSide, line, inning),
-                            'sc-cell--next': nextUpCells.get(line)?.has(inning)
+                            'sc-cell--active': panelTurn && panelTurn.line === line && panelTurn.inning === inning && panelRound === round,
+                            'sc-cell--empty': cellViews(line, inning, round).length === 0,
+                            'sc-cell--played': cellViews(line, inning, round).length > 0,
+                            'sc-cell--unused': isUnusedCell(battingSide, line, inning, round) || isInactiveCell(battingSide, line, inning, round),
+                            'sc-cell--next': isNextUp(battingSide, line, inning, round)
                           }
                         ]"
-                        :title="cellPlays(line, inning).length
+                        :title="cellPlays(line, inning, round).length
                           ? 'Ver este turno'
-                          : runnerViews(line, inning).length ? 'Corredor emergente: ver el turno del bateador por el que entró'
-                          : isNextCell(line, inning) ? 'Capturar la jugada de este turno'
-                          : isInactiveCell(battingSide, line, inning) ? 'No estaba en el juego en esta entrada'
-                          : isUnusedCell(battingSide, line, inning) ? 'Se terminó la entrada antes de su turno' : 'Los turnos se capturan en orden con Anterior / Siguiente'"
-                        @click="openTurn(line, inning)"
+                          : runnerViews(line, inning, round).length ? 'Corredor emergente: ver el turno del bateador por el que entró'
+                          : isNextCell(line, inning, round) ? 'Capturar la jugada de este turno'
+                          : isInactiveCell(battingSide, line, inning, round) ? 'No estaba en el juego en esta entrada'
+                          : isUnusedCell(battingSide, line, inning, round) ? 'Se terminó la entrada antes de su turno' : 'Los turnos se capturan en orden con Anterior / Siguiente'"
+                        @click="openTurn(line, inning, round)"
                       >
-                        <div v-for="(play, playIndex) in cellViews(line, inning)" :key="playIndex" class="sc-play" :class="`sc-play--${playStyle(play)}`">
+                        <div v-for="(play, playIndex) in cellViews(line, inning, round)" :key="playIndex" class="sc-play" :class="`sc-play--${playStyle(play)}`">
                           <!-- Diamante como en The Perfect Boxscore: recorrido (morado el tramo robado), X si fue out en base,
                                punto en la base en que se quedó (naranja si quedó LOB) y relleno si anotó -->
                           <svg v-if="play.bases > 0" viewBox="0 0 20 20" class="sc-diamond" :class="{ 'sc-diamond--scored': play.bases === 4 }">
@@ -557,7 +557,7 @@
                           </span>
                         </div>
                         <div
-                          v-if="nextUpCells.get(line)?.has(inning)"
+                          v-if="isNextUp(battingSide, line, inning, round)"
                           class="sc-next"
                           :title="`Se quedó en turno al cerrar la entrada: abre la ${inning + 1}ª`"
                         >
@@ -587,7 +587,7 @@
                     </td>
                   </tr>
                   <tr v-if="batting[battingSide].length === 0">
-                    <td :colspan="mode === 'scorecard' ? battingColumns.length + visibleInnings.length + (slimActive ? 2 : 3) : battingColumns.length + 4" class="text-center text-grey-darken-1 pa-4">
+                    <td :colspan="mode === 'scorecard' ? battingColumns.length + visibleColumns.length + (slimActive ? 2 : 3) : battingColumns.length + 4" class="text-center text-grey-darken-1 pa-4">
                       Sin bateadores. Usa <strong>Agregar bateador</strong> para armar el lineup.
                     </td>
                   </tr>
@@ -596,7 +596,7 @@
                     <td class="text-left font-weight-bold">Totales</td>
                     <td v-if="!slimActive"></td>
                     <template v-if="mode === 'scorecard'">
-                      <td v-for="inning in visibleInnings" :key="`inning-${inning}`" class="font-weight-bold" :class="{ 'inning--pending': inningState(battingSide, inning) === 'pending' }" title="Carreras de la entrada">{{ inningRunsLabel(battingSide, inning) }}</td>
+                      <td v-for="column in visibleColumns" :key="column.key" class="font-weight-bold" :class="{ 'inning--pending': inningState(battingSide, column.inning) === 'pending' }" :title="column.rounds > 1 ? 'Carreras de esta vuelta al orden' : 'Carreras de la entrada'">{{ columnRunsLabel(battingSide, column) }}</td>
                     </template>
                     <td v-for="column in battingColumns" :key="column.key" class="font-weight-bold">{{ columnTotal(battingSide, column.key) }}</td>
                     <td v-if="mode !== 'scorecard'"></td>
@@ -605,13 +605,14 @@
                     <td></td>
                     <td class="text-left font-weight-bold" title="Dejados en base (Left On Base)">LOB</td>
                     <td v-if="!slimActive"></td>
+                    <!-- Con vuelta al orden, el LOB de la entrada va en su última columna -->
                     <td
-                      v-for="inning in visibleInnings"
-                      :key="`lob-${inning}`"
+                      v-for="{ inning, round, rounds, key } in visibleColumns"
+                      :key="`lob-${key}`"
                       :class="{ 'inning--pending': inningState(battingSide, inning) !== 'played' }"
                       :title="inningState(battingSide, inning) === 'played' ? 'Corredores que quedaron en base al terminar la entrada' : 'La entrada no ha terminado'"
                     >
-                      {{ inningState(battingSide, inning) === 'played' ? inningLob(battingSide, inning) : '–' }}
+                      {{ round < rounds ? '' : inningState(battingSide, inning) === 'played' ? inningLob(battingSide, inning) : '–' }}
                     </td>
                     <td :colspan="battingColumns.length" class="text-left font-weight-bold">{{ teamLob(battingSide) }} en el juego</td>
                   </tr>
@@ -2027,7 +2028,9 @@ const columnTotal = (side, key) => {
 const columnTotalFrom = (side, key) => batting.value[side].reduce((sum, line) => sum + toInt(line[key]), 0)
 
 // ---------- SCORECARD ----------
-const cellPlays = (line, inning) => line.plays.filter(play => play.inning === inning)
+// Sin ``round``: todas las jugadas de la entrada; con ``round``: solo las de esa vuelta al orden (su columna)
+const cellPlays = (line, inning, round = null) => line.plays
+  .filter(play => play.inning === inning && (round === null || roundOfPlay(play) === round))
 
 const isHit = play => ['1B', 'IH', '2B', '3B', 'HR'].includes(play.result)
 
@@ -2294,12 +2297,15 @@ const batterView = play => (hasPinchRunner(play)
   : play)
 
 // Lo que se dibuja en la casilla del corredor emergente en esa entrada: el resto del corrido
-const runnerViews = (line, inning) => pinchRunnerPlays(line)
-  .filter(play => play.inning === inning)
+const runnerViews = (line, inning, round = null) => pinchRunnerPlays(line)
+  .filter(play => play.inning === inning && (round === null || roundOfPlay(play) === round))
   .map(play => ({ ...play, stolen_bases: play.stolen_bases.filter(base => base > play.pinch_runner_base), runnerFrom: play.pinch_runner_base, original: play }))
 
 // Casillas a dibujar: los turnos del jugador y su corrido como corredor emergente
-const cellViews = (line, inning) => [...cellPlays(line, inning).map(batterView), ...runnerViews(line, inning)]
+const cellViews = (line, inning, round = null) => [
+  ...cellPlays(line, inning, round).map(batterView),
+  ...runnerViews(line, inning, round)
+]
 
 // Quién puede entrar a correr: los cambios del mismo turno al bat
 const pinchRunnerOptions = computed(() => {
@@ -2341,10 +2347,10 @@ const linkPinchRunner = (side, runner) => {
   play.pinch_runner_base = Math.min(play.bases, 3)
 }
 
-// Carreras del equipo en una entrada; null = X (el local no batea la última entrada)
+// Carreras del equipo en una entrada; null = la entrada no tiene turnos capturados ("–", o X si es el local en la última)
 const scorecardRuns = (side, index) => {
   const plays = batting.value[side].flatMap(line => line.plays).filter(play => play.result && play.inning === index + 1)
-  if (side === 'home' && index === innings.value - 1 && plays.length === 0) return null
+  if (plays.length === 0) return null
   return plays.filter(play => play.scored || play.result === 'HR').length
 }
 
@@ -2366,9 +2372,11 @@ const inningState = (side, inning) => {
   return hasPlays ? 'played' : 'pending'
 }
 
-// Carreras de la entrada para mostrar: "–" si no se ha jugado; X si el local no batea la última porque no hizo falta
+// Carreras de la entrada para mostrar: "–" si no se ha jugado o no tiene turnos capturados;
+// X si el local no batea la última porque no hizo falta
 const inningRunsLabel = (side, inning) => {
-  if (inningState(side, inning) !== 'pending') return scorecardRuns(side, inning - 1) ?? 0
+  const runs = inningState(side, inning) === 'pending' ? null : scorecardRuns(side, inning - 1)
+  if (runs !== null) return runs
   const awayFinished = currentInning.value.away > innings.value
   return side === 'home' && inning === innings.value && awayFinished ? 'X' : '–'
 }
@@ -2408,10 +2416,14 @@ const closedInningsBySide = computed(() => Object.fromEntries(SIDES.map(side => 
 ])))
 
 // En una entrada cerrada, la casilla de quien no bateó (ni se quedó en turno) ya no se usa
-const isUnusedCell = (side, line, inning) => closedInningsBySide.value[side].has(inning)
-  && cellPlays(line, inning).length === 0
-  && runnerViews(line, inning).length === 0
-  && !nextUpCells.value.get(line)?.has(inning)
+const isUnusedCell = (side, line, inning, round = null) => closedInningsBySide.value[side].has(inning)
+  && cellPlays(line, inning, round).length === 0
+  && runnerViews(line, inning, round).length === 0
+  && !isNextUp(side, line, inning, round)
+
+// Se quedó en turno al cerrar la entrada: la marca va en la columna (vuelta) en que se hizo el 3er out
+const isNextUp = (side, line, inning, round = null) => !!nextUpCells.value.get(line)?.has(inning)
+  && (round === null || round === (battingRounds.value[side].closing.get(inning) || 1))
 
 // LOB del jugador (como en The Perfect Boxscore): veces que él se quedó en base al terminar la entrada
 // (si entró un corredor emergente, el que se quedó es el corredor)
@@ -2419,10 +2431,10 @@ const lineLob = line => line.plays.filter(play => play.result && !hasPinchRunner
   + pinchRunnerPlays(line).filter(isStranded).length
 
 // En la entrada, el jugador no estaba en el juego en ese turno (aún no entraba de cambio, o ya lo cambiaron)
-const isInactiveCell = (side, line, inning) => {
+const isInactiveCell = (side, line, inning, round = null) => {
   const slot = battingSlots(side).find(item => item.includes(line))
-  return !!slot && slot.length > 1 && batterFor(slot, inning) !== line && cellPlays(line, inning).length === 0
-    && runnerViews(line, inning).length === 0
+  return !!slot && slot.length > 1 && batterFor(slot, inning) !== line && cellPlays(line, inning, round).length === 0
+    && runnerViews(line, inning, round).length === 0
 }
 
 const teamLob = (side) => {
@@ -2531,6 +2543,62 @@ const turnSequence = (side) => {
 }
 
 const sequence = computed(() => turnSequence(battingSide.value))
+
+/**
+ * Vuelta al orden: si en una entrada batean todos sin llegar a 3 outs, el orden vuelve a empezar en la
+ * misma entrada y esos turnos van en otra columna ("6 (2)"), como en The Perfect Boxscore, en vez de
+ * apilarse en la casilla. Por equipo: vuelta de cada jugada, vueltas de cada entrada, vuelta en que se
+ * cerró cada entrada y la del próximo turno (si le toca a alguien que ya bateó en la entrada, aparece
+ * la columna nueva).
+ */
+const battingRounds = computed(() => Object.fromEntries(SIDES.map(side => {
+  const { turns, next } = turnSequence(side)
+  const byPlay = new Map()
+  const perInning = new Map()
+  const closing = new Map()
+  const seen = new Map()
+  const roundAt = (inning, slot) => {
+    const key = `${inning}:${slot}`
+    const round = (seen.get(key) || 0) + 1
+    seen.set(key, round)
+    perInning.set(inning, Math.max(perInning.get(inning) || 1, round))
+    return round
+  }
+  for (const turn of turns) {
+    const round = roundAt(turn.inning, turn.slot)
+    byPlay.set(turn.play, round)
+    if (turn.endsInning) closing.set(turn.inning, round)
+  }
+  const nextRound = next ? roundAt(next.inning, next.slot) : 1
+  return [side, { byPlay, perInning, closing, nextRound }]
+})))
+
+// Vuelta al orden de una jugada (1 si no está en la secuencia de turnos)
+const roundOfPlay = play => battingRounds.value.away.byPlay.get(play) ?? battingRounds.value.home.byPlay.get(play) ?? 1
+
+// Vuelta del turno abierto en el panel (un turno capturado o el próximo por capturar)
+const panelRound = computed(() => {
+  const turn = panelTurn.value
+  if (!turn) return 1
+  return turn.play ? roundOfPlay(turn.play) : battingRounds.value[battingSide.value].nextRound
+})
+
+// Columnas del scorecard de un equipo: una por entrada y una más por cada vuelta al orden
+const scorecardColumns = side => Array.from({ length: innings.value }, (_, index) => index + 1)
+  .flatMap(inning => Array.from({ length: battingRounds.value[side].perInning.get(inning) || 1 }, (_, r) => ({
+    inning,
+    round: r + 1,
+    rounds: battingRounds.value[side].perInning.get(inning) || 1,
+    key: `inning-${inning}-${r + 1}`,
+    label: r === 0 ? String(inning) : `${inning} (${r + 1})`
+  })))
+
+// Carreras de la columna: con vuelta al orden, las de esa vuelta; si no, las de la entrada
+const columnRunsLabel = (side, column) => {
+  if (column.rounds === 1 || inningState(side, column.inning) === 'pending') return inningRunsLabel(side, column.inning)
+  return batting.value[side].flatMap(line => cellPlays(line, column.inning, column.round))
+    .filter(play => play.result && (play.scored || play.result === 'HR')).length
+}
 
 // Corredor emergente por posición PR: se revisa al cambiar la posición o la entrada de un cambio (y al cargar
 // el partido); quitar al corredor a mano desde la jugada no lo vuelve a enlazar mientras no se cambie su
@@ -2708,6 +2776,9 @@ const lastInning = computed(() => {
 const visibleInnings = computed(() => slimActive.value
   ? [Math.min(Math.max(viewInning.value, 1), innings.value)]
   : Array.from({ length: innings.value }, (_, index) => index + 1))
+// Columnas a la vista: las de las entradas visibles (con sus vueltas al orden)
+const visibleColumns = computed(() => scorecardColumns(battingSide.value)
+  .filter(column => visibleInnings.value.includes(column.inning)))
 const toggleSlim = () => {
   slim.value = !slim.value
   viewInning.value = Math.min(panelTurn.value?.inning || lastInning.value, innings.value)
@@ -2940,7 +3011,8 @@ const undoLastTurn = () => {
 
 // Una casilla ya capturada abre su turno, y la del bateador en turno abre la captura de su jugada;
 // las demás vacías no (se captura en orden)
-const isNextCell = (line, inning) => sequence.value.next?.line === line && sequence.value.next?.inning === inning
+const isNextCell = (line, inning, round = null) => sequence.value.next?.line === line && sequence.value.next?.inning === inning
+  && (round === null || battingRounds.value[battingSide.value].nextRound === round)
 
 // Jugadas capturadas en la casilla de alguien que en esa entrada no tenía el turno (no forman parte
 // de la secuencia de turnos)
@@ -2951,10 +3023,11 @@ const strayPlays = (line, inning) => {
   return cellPlays(line, inning).filter(play => play.result && !inSequence.has(play))
 }
 
-const openTurn = (line, inning) => {
-  const index = sequence.value.turns.findIndex(turn => turn.line === line && turn.inning === inning)
+const openTurn = (line, inning, round = null) => {
+  const index = sequence.value.turns.findIndex(turn => turn.line === line && turn.inning === inning
+    && (round === null || roundOfPlay(turn.play) === round))
   if (index !== -1) turnIndex.value = index
-  else if (isNextCell(line, inning)) turnIndex.value = null
+  else if (isNextCell(line, inning, round)) turnIndex.value = null
   else if (strayPlays(line, inning).length) {
     // Jugada que quedó fuera del orden al bat (p. ej. capturada en el renglón del corredor emergente
     // en la entrada en que entró a correr): no se puede abrir como turno, solo quitarla
@@ -2964,7 +3037,7 @@ const openTurn = (line, inning) => {
     }
   } else {
     // Casilla del corredor emergente: abre el turno del bateador por el que entró
-    const runnerPlay = runnerViews(line, inning)[0]?.original
+    const runnerPlay = runnerViews(line, inning, round)[0]?.original
     const runnerIndex = runnerPlay ? sequence.value.turns.findIndex(turn => turn.play === runnerPlay) : -1
     if (runnerIndex !== -1) turnIndex.value = runnerIndex
   }
@@ -4062,12 +4135,49 @@ defineExpose({ isDirty, flushChange })
 }
 
 .box-table--lineup {
-  font-size: 0.75rem;
+  font-size: 0.6875rem;
+}
+
+.box-table--lineup th {
+  padding: 4px 3px;
+}
+
+.box-table--lineup td {
+  padding: 1px 3px;
 }
 
 .box-table--lineup .sc-cell {
+  font-size: 0.625rem;
+  height: 30px;
+}
+
+.box-table--lineup .sc-play__extra,
+.box-table--lineup .sc-stranded,
+.box-table--lineup .sc-handoff,
+.box-table--lineup .sc-next {
+  font-size: 0.5625rem;
+}
+
+/* Inputs del lineup (jugador, entrada, Pos): más bajos y con menos relleno */
+.box-table--lineup .cell-field :deep(.v-input__control),
+.box-table--lineup .cell-field :deep(.v-field) {
+  --v-input-control-height: 26px;
+  --v-field-input-padding-top: 0px;
+  --v-field-input-padding-bottom: 0px;
+  --v-field-padding-start: 8px;
+  --v-field-padding-end: 4px;
+  min-height: 26px;
+}
+
+.box-table--lineup .cell-field :deep(.v-field__input) {
+  min-height: 26px;
+  padding-top: 0;
+  padding-bottom: 0;
   font-size: 0.6875rem;
-  height: 36px;
+}
+
+.box-table--lineup .cell-field :deep(.v-field__append-inner .v-icon) {
+  font-size: 16px;
 }
 
 .box-table--lineup .sc-diamond {
