@@ -57,7 +57,9 @@ class Player extends Model
             $version = null;
         }
 
-        return url($disk->url($path)).($version ? '?v='.$version : '');
+        // Con el dominio de la petición (como los blogs), no con APP_URL: en producción APP_URL
+        // es http://localhost:8000 y la foto no cargaba
+        return url('storage/'.ltrim($path, '/')).($version ? '?v='.$version : '');
     }
 
     protected static function booted(): void
