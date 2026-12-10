@@ -904,8 +904,8 @@
                           size="small"
                           label
                           title="El out ocurrió durante el turno de este mismo bateador"
-                          :color="!panelPlay.out_during ? 'error' : undefined"
-                          :variant="!panelPlay.out_during ? 'flat' : 'outlined'"
+                          :color="!outDuringOf(panelPlay) ? 'error' : undefined"
+                          :variant="!outDuringOf(panelPlay) ? 'flat' : 'outlined'"
                           @click="panelPlay.out_during = null"
                         >
                           Este turno
@@ -915,8 +915,8 @@
                           :key="candidate.uid"
                           size="small"
                           label
-                          :color="panelPlay.out_during === candidate ? 'error' : undefined"
-                          :variant="panelPlay.out_during === candidate ? 'flat' : 'outlined'"
+                          :color="outDuringOf(panelPlay) === candidate ? 'error' : undefined"
+                          :variant="outDuringOf(panelPlay) === candidate ? 'flat' : 'outlined'"
                           @click="panelPlay.out_during = candidate"
                         >
                           {{ playerName(candidate) }}
@@ -2089,7 +2089,8 @@ const toggleSteal = (play, base) => {
 }
 
 const runnerOutTitle = (play) => {
-  const during = play.out_during ? ` en el turno de ${playerName(play.out_during)}` : ''
+  const duringLine = outDuringOf(play)
+  const during = duringLine ? ` en el turno de ${playerName(duringLine)}` : ''
   if (play.out_type === 'PK') return `Out por revire${play.out_notation ? ` (PK ${play.out_notation})` : ''}${during}`
   if (play.out_type === 'PC') return `Out en pisa y corre${play.out_notation ? ` (${play.out_notation})` : ''}${during}`
   return `Out en base${play.out_notation ? ` (${play.out_notation})` : ''}${during}`
@@ -2118,6 +2119,19 @@ const dpOuts = computed(() => {
   }
   return result
 })
+
+// Corredores puestos out en base sin indicar en qué turno que se cuentan en la bola ocupada (FC) de un
+// bateador posterior de la entrada: turno del corredor => bateador del FC
+const implicitOutDuring = computed(() => {
+  const result = new Map()
+  for (const side of SIDES) {
+    for (const [play, line] of turnSequence(side).implicitDuring) result.set(play, line)
+  }
+  return result
+})
+
+// En el turno de quién fue el out en base del corredor (null = en el suyo)
+const outDuringOf = play => play.out_during || implicitOutDuring.value.get(play.original || play) || null
 
 // Las casillas dibujan copias del turno (batterView / runnerViews): se busca el turno original. En la del
 // bateador que dejó la base al corredor emergente no se marca lo que le pasó después al corredor
@@ -2481,7 +2495,9 @@ const turnSequence = (side) => {
   const turns = []
   // Corredores puestos out en un doble play: turno del corredor => { out: número de out (1-3), line: bateador del DP }
   const dpOuts = new Map()
-  if (slots.length === 0) return { turns, next: null, dpOuts }
+  // Out en base sin indicar el turno que se cuenta en la bola ocupada de un bateador posterior: turno del corredor => bateador
+  const implicitDuring = new Map()
+  if (slots.length === 0) return { turns, next: null, dpOuts, implicitDuring }
 
   const used = new Set()
   const countedRunnerOuts = new Set()
@@ -2498,6 +2514,14 @@ const turnSequence = (side) => {
       used.add(play)
       turns.push({ line, inning, slot, play, outsBefore: outs })
 
+      // Bola ocupada: el corredor que pusieron out se marca como out en base. Si se marcó desde su propio
+      // turno sin decir en cuál fue, y un bateador que sigue en la entrada bateó FC sin corredor out indicado,
+      // el out fue en ese FC (no en su turno): así no se cierra antes la entrada y el del FC terminó su turno
+      if (play.out_on_base && !play.out_during) {
+        const fc = upcomingFc(side, slots, slot, inning, used, implicitDuring)
+        if (fc) implicitDuring.set(play, fc)
+      }
+
       // Reglas de The Perfect Boxscore: en un DP, si se indicó qué corredor fue el otro out y seguía en base,
       // su out se cuenta antes que el del bateador
       if (play.result === 'DP' && play.dp_runner) {
@@ -2510,7 +2534,7 @@ const turnSequence = (side) => {
 
       // Outs de la jugada del bateador + corredores puestos out en las bases (el propio bateador si lo pusieron
       // out después sin indicar en qué turno, o los que indican que fue en este turno)
-      outs += (OUTS[play.result] || 0) + runnerOutsIn(side, line, inning, play, used, countedRunnerOuts)
+      outs += (OUTS[play.result] || 0) + runnerOutsIn(side, line, inning, play, used, countedRunnerOuts, implicitDuring)
       // Outs de la entrada después de la jugada (con el del corredor en un DP)
       turns[turns.length - 1].outsAfter = Math.min(outs, 3)
 
@@ -2536,10 +2560,24 @@ const turnSequence = (side) => {
       continue
     }
 
-    return { turns, next: { line, inning, slot, play: null, outsBefore: outs }, dpOuts }
+    return { turns, next: { line, inning, slot, play: null, outsBefore: outs }, dpOuts, implicitDuring }
   }
 
-  return { turns, next: null, dpOuts }
+  return { turns, next: null, dpOuts, implicitDuring }
+}
+
+// Bateador que sigue en la entrada (sin huecos en el orden) y bateó bola ocupada sin corredor out indicado
+const upcomingFc = (side, slots, slot, inning, used, implicitDuring) => {
+  for (let k = 1; k < slots.length; k++) {
+    const candidate = batterFor(slots[(slot + k) % slots.length], inning, used)
+    const next = candidate.plays.find(item => item.result && item.inning === inning && !used.has(item))
+    if (!next) return null
+    if (next.result !== 'FC') continue
+    const marked = batting.value[side].some(line => line.plays.some(item => item.out_on_base && item.inning === inning
+      && (item.out_during === candidate || implicitDuring.get(item) === candidate)))
+    if (!marked) return candidate
+  }
+  return null
 }
 
 const sequence = computed(() => turnSequence(battingSide.value))
@@ -2612,13 +2650,14 @@ watch(() => SIDES.map(side => batting.value[side]
   }
 }, { immediate: true })
 
-// Corredores puestos out durante el turno de un bateador: los que lo indican con out_during,
-// y el propio bateador si lo pusieron out después sin indicar en qué turno (se cuenta en el suyo)
-const runnerOutsIn = (side, line, inning, play, used, counted) => {
+// Corredores puestos out durante el turno de un bateador: los que lo indican con out_during (o se cuentan en
+// su FC), y el propio bateador si lo pusieron out después sin indicar en qué turno (se cuenta en el suyo)
+const runnerOutsIn = (side, line, inning, play, used, counted, implicitDuring) => {
   let outs = 0
   for (const runner of batting.value[side].flatMap(item => item.plays)) {
     if (!runner.out_on_base || runner.inning !== inning || !used.has(runner) || counted.has(runner)) continue
-    if (runner.out_during === line || (runner === play && !runner.out_during)) {
+    const during = runner.out_during || implicitDuring.get(runner) || null
+    if (during === line || (runner === play && !during)) {
       counted.add(runner)
       outs++
     }
@@ -2627,15 +2666,17 @@ const runnerOutsIn = (side, line, inning, play, used, counted) => {
 }
 
 // Corredores en base antes del turno del panel en la misma entrada: los que pudo poner out un DP o FC
+// (también al capturar el turno nuevo: son todos los de la entrada hasta ahora)
 const runnerCandidates = computed(() => {
-  if (turnIndex.value === null || !panelTurn.value) return []
+  if (!panelTurn.value) return []
   const { line, inning } = panelTurn.value
-  return sequence.value.turns.slice(0, turnIndex.value)
+  const before = turnIndex.value === null ? sequence.value.turns.length : turnIndex.value
+  return sequence.value.turns.slice(0, before)
     .filter(turn => turn.inning === inning && turn.play.bases >= 1 && turn.play.bases <= 3 && !dpOutOf(turn.play))
-    .filter(turn => !turn.play.out_on_base || !turn.play.out_during || turn.play.out_during === line)
+    .filter(turn => !turn.play.out_on_base || !outDuringOf(turn.play) || outDuringOf(turn.play) === line)
 })
 
-const isRunnerOutHere = runnerPlay => runnerPlay.out_on_base && runnerPlay.out_during === panelTurn.value.line
+const isRunnerOutHere = runnerPlay => runnerPlay.out_on_base && outDuringOf(runnerPlay) === panelTurn.value.line
 
 // Marca al corredor como out en esta jugada; su anotación se toma del inicio de la del DP (6-5-3 -> 6-5)
 const toggleRunnerOut = (runnerPlay) => {
@@ -3345,7 +3386,8 @@ const buildPayload = () => {
           scored: play.bases === 4,
           out_on_base: play.out_on_base,
           out_notation: play.out_on_base ? play.out_notation || null : null,
-          out_during_order: play.out_on_base && sent.includes(play.out_during) ? sent.indexOf(play.out_during) + 1 : null,
+          // Con el turno en que fue el out (el del FC si no se indicó), para el PDF y The Perfect Boxscore
+          out_during_order: play.out_on_base && sent.includes(outDuringOf(play)) ? sent.indexOf(outDuringOf(play)) + 1 : null,
           out_type: play.out_on_base ? play.out_type : null,
           stolen_bases: play.stolen_bases || [],
           dp_runner_order: play.result === 'DP' && sent.includes(play.dp_runner) ? sent.indexOf(play.dp_runner) + 1 : null,

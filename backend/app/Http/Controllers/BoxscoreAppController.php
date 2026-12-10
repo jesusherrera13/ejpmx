@@ -168,6 +168,8 @@ class BoxscoreAppController extends Controller
                         'out_on_base' => (bool) $pa->out_on_base,
                         'out_type' => $pa->out_type,
                         'out_notation' => $pa->out_notation,
+                        // Renglón del bateador en cuyo turno fue el out en base (p. ej. corredor forzado en un FC)
+                        'out_during_order' => $pa->out_during_order,
                         'stolen_bases' => $pa->stolen_bases,
                         'dp_runner_order' => $pa->dp_runner_order,
                         'dp_notation' => $pa->dp_notation,
