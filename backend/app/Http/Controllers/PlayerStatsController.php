@@ -88,7 +88,7 @@ class PlayerStatsController extends Controller
             ->get([
                 'game_batting_lines.*',
                 'players.first_name', 'players.last_name', 'players.second_last_name',
-                'teams.name as team_name', 'teams.abbreviation as team_abbreviation',
+                'teams.name as team_name', 'teams.short_name as team_short_name', 'teams.abbreviation as team_abbreviation',
             ]);
 
         // Un renglón por jugador y equipo
@@ -115,7 +115,7 @@ class PlayerStatsController extends Controller
                 'player_id' => $first->player_id,
                 'name' => collect([$first->first_name, $first->last_name, $first->second_last_name])->filter()->implode(' '),
                 'position' => $position,
-                'team' => ['id' => $first->team_id, 'name' => $first->team_name, 'abbreviation' => $first->team_abbreviation],
+                'team' => ['id' => $first->team_id, 'name' => $first->team_name, 'short_name' => $first->team_short_name, 'abbreviation' => $first->team_abbreviation],
                 'g' => $playerLines->pluck('game_id')->unique()->count(),
             ] + $stats + [
                 'tb' => $totalBases,

@@ -86,14 +86,17 @@ export interface PublicStandings {
 }
 
 export interface LeaderEntry {
+  player_id?: number
   name: string
   position?: string | null
-  team: { id: number, name: string, abbreviation: string | null }
+  photo_url?: string | null
+  team: { id: number, name: string, short_name?: string | null, abbreviation: string | null }
   value: number
   display: string
 }
 
 export interface LeaderCategory {
+  group?: 'batting' | 'pitching'
   key: string
   label: string
   abbr: string

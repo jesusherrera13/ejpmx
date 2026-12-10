@@ -2,22 +2,27 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Player;
 use App\Models\Tournament;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Posiciones y líderes para el portal (sin sesión): solo torneos públicos y activos.
  *  - featuredStandings: posiciones de algunos torneos al azar (portada)
  *  - standings: posiciones completas de un torneo
- *  - leaders: líderes de bateo y de equipo de un torneo (o de uno al azar), como en MLB
+ *  - leaders: líderes de bateo (AVG, HR, RBI) y de pitcheo (W, K, ERA) de un torneo (o de uno al azar), como en MLB
  */
 class PublicStatsController extends Controller
 {
     // Turnos al bat por partido del equipo para calificar en promedios (MLB usa 3.1 con 9 entradas;
     // los torneos amateur juegan menos entradas)
     private const QUALIFYING_PA_PER_GAME = 2.5;
+
+    // Outs por partido del equipo para calificar en ERA (MLB: 1 entrada por partido)
+    private const QUALIFYING_OUTS_PER_GAME = 3;
 
     private const LEADERS_PER_CATEGORY = 5;
 
@@ -72,33 +77,28 @@ class PublicStatsController extends Controller
         $players = collect($stats['players']);
         $qualified = $players->filter(fn ($p) => $p['pa'] > 0 && $p['pa'] >= ($teamGames[$p['team']['id']] ?? 0) * self::QUALIFYING_PA_PER_GAME);
 
+        $pitchers = $this->pitchingStats($tournament, $stats['date']);
+        $qualifiedPitchers = $pitchers->filter(fn ($p) => $p['outs'] > 0 && $p['outs'] >= ($teamGames[$p['team']['id']] ?? 0) * self::QUALIFYING_OUTS_PER_GAME);
+
         $rate = fn ($value) => $value === null ? null : ltrim(number_format($value, 3), '0');
 
         $categories = [
-            $this->playerCategory('avg', 'Porcentaje de bateo', 'AVG', $qualified, $rate),
-            $this->playerCategory('hr', 'Home runs', 'HR', $players),
-            $this->playerCategory('rbi', 'Carreras impulsadas', 'RBI', $players),
-            $this->playerCategory('h', 'Hits', 'H', $players),
-            $this->playerCategory('r', 'Carreras anotadas', 'R', $players),
-            $this->playerCategory('sb', 'Bases robadas', 'SB', $players),
-            $this->playerCategory('ops', 'OPS', 'OPS', $qualified, $rate),
-            [
-                'key' => 'wins',
-                'label' => 'Juegos ganados',
-                'abbr' => 'G',
-                'type' => 'team',
-                'leaders' => collect($standings['standings'])
-                    ->filter(fn ($row) => $row['w'] > 0)
-                    ->sortByDesc('w')
-                    ->take(self::LEADERS_PER_CATEGORY)
-                    ->map(fn ($row) => [
-                        'name' => $row['team']->name,
-                        'team' => ['id' => $row['team']->id, 'name' => $row['team']->name, 'abbreviation' => $row['team']->abbreviation],
-                        'value' => $row['w'],
-                        'display' => "{$row['w']}-{$row['l']}",
-                    ])->values(),
-            ],
+            $this->playerCategory('batting', 'avg', 'Porcentaje de bateo', 'AVG', $qualified, $rate),
+            $this->playerCategory('batting', 'hr', 'Home runs', 'HR', $players),
+            $this->playerCategory('batting', 'rbi', 'Carreras impulsadas', 'RBI', $players),
+            $this->playerCategory('pitching', 'w', 'Juegos ganados', 'W', $pitchers),
+            $this->playerCategory('pitching', 'so', 'Ponches', 'K', $pitchers),
+            // ERA: gana el más bajo, y 0.00 también cuenta
+            $this->playerCategory('pitching', 'era', 'Efectividad', 'ERA', $qualifiedPitchers, fn ($v) => number_format($v, 2), ascending: true),
         ];
+
+        // Foto de cada líder (una sola consulta)
+        $ids = collect($categories)->flatMap(fn ($c) => $c['leaders']->pluck('player_id'))->unique()->values();
+        $photos = Player::withTrashed()->whereIn('id', $ids)->get()->mapWithKeys(fn (Player $p) => [$p->id => $p->photo_url]);
+        foreach ($categories as &$category) {
+            $category['leaders'] = $category['leaders']->map(fn ($entry) => $entry + ['photo_url' => $photos[$entry['player_id']] ?? null])->values();
+        }
+        unset($category);
 
         return response()->json([
             'tournament' => ['id' => $tournament->id, 'name' => $tournament->name],
@@ -108,18 +108,132 @@ class PublicStatsController extends Controller
         ]);
     }
 
-    private function playerCategory(string $key, string $label, string $abbr, Collection $players, ?callable $format = null): array
+    /**
+     * Pitcheo por jugador y equipo a la fecha: G, outs, IP, K, ER, ERA y W (ver winningPitcher).
+     */
+    private function pitchingStats(Tournament $tournament, string $date): Collection
+    {
+        $lines = DB::table('game_pitching_lines')
+            ->join('games', 'games.id', '=', 'game_pitching_lines.game_id')
+            ->leftJoin('players', 'players.id', '=', 'game_pitching_lines.player_id')
+            ->join('teams', 'teams.id', '=', 'game_pitching_lines.team_id')
+            ->where('games.tournament_id', $tournament->id)
+            ->whereDate('games.scheduled_at', '<=', $date)
+            ->get([
+                'game_pitching_lines.*',
+                'games.home_team_id', 'games.away_team_id', 'games.home_score', 'games.away_score', 'games.line_score',
+                'players.first_name', 'players.last_name', 'players.second_last_name',
+                'teams.name as team_name', 'teams.short_name as team_short_name', 'teams.abbreviation as team_abbreviation',
+            ]);
+
+        // Juegos ganados: id de la línea de pitcheo que se lleva la victoria en cada juego terminado
+        $winners = $lines->groupBy('game_id')
+            ->map(fn (Collection $gameLines) => $this->winningPitcher($gameLines))
+            ->filter()
+            ->flip();
+
+        return $lines->whereNotNull('player_id')
+            ->groupBy(fn ($line) => "{$line->player_id}-{$line->team_id}")
+            ->map(function (Collection $playerLines) use ($winners) {
+                $first = $playerLines->first();
+                $outs = (int) $playerLines->sum('outs');
+                $er = (int) $playerLines->sum(fn ($line) => $line->er ?? $line->r);
+
+                return [
+                    'player_id' => $first->player_id,
+                    'name' => collect([$first->first_name, $first->last_name, $first->second_last_name])->filter()->implode(' '),
+                    'position' => 'P',
+                    'team' => ['id' => $first->team_id, 'name' => $first->team_name, 'short_name' => $first->team_short_name, 'abbreviation' => $first->team_abbreviation],
+                    'g' => $playerLines->pluck('game_id')->unique()->count(),
+                    'outs' => $outs,
+                    'so' => (int) $playerLines->sum('so'),
+                    'er' => $er,
+                    // 9 entradas = 27 outs
+                    'era' => $outs ? round($er * 27 / $outs, 2) : null,
+                    'w' => $playerLines->filter(fn ($line) => $winners->has($line->id))->count(),
+                ];
+            })->values();
+    }
+
+    /**
+     * Pitcher ganador (regla 9.17, a nivel de entrada porque el line score no dice en qué turno cayó cada carrera):
+     * el del equipo ganador que estaba en el juego cuando su equipo tomó la ventaja definitiva. Si es el abridor y
+     * no completó 5 entradas (4 en juegos de 5 o menos), se la lleva el relevista que sacó más outs.
+     * Devuelve el id de la línea de pitcheo, o null si el juego no tiene un ganador al que asignarla.
+     */
+    private function winningPitcher(Collection $gameLines): ?int
+    {
+        $game = $gameLines->first();
+        if ($game->home_score === null || $game->away_score === null || $game->home_score == $game->away_score) {
+            return null;
+        }
+
+        $homeWins = $game->home_score > $game->away_score;
+        $winnerId = $homeWins ? $game->home_team_id : $game->away_team_id;
+        $pitchers = $gameLines->where('team_id', $winnerId)->sortBy('pitching_order')->values();
+        if ($pitchers->isEmpty()) {
+            return null;
+        }
+
+        $lineScore = json_decode($game->line_score ?? '[]', true) ?: [];
+        $away = array_map('intval', $lineScore['away'] ?? []);
+        $home = array_map('intval', $lineScore['home'] ?? []);
+        $innings = max(count($away), count($home));
+
+        // Entrada en que el ganador tomó la ventaja para siempre (la última vez que pasó de no ir arriba a ir arriba)
+        $leadInning = null;
+        $awayRuns = $homeRuns = 0;
+        $winnerAhead = false;
+        for ($i = 0; $i < $innings; $i++) {
+            $awayRuns += $away[$i] ?? 0;
+            $this->trackLead($homeWins, $awayRuns, $homeRuns, $winnerAhead, $leadInning, $i + 1);
+            $homeRuns += $home[$i] ?? 0;
+            $this->trackLead($homeWins, $awayRuns, $homeRuns, $winnerAhead, $leadInning, $i + 1);
+        }
+
+        // Pitcher del ganador en el juego en ese momento: el local tomó la ventaja bateando en la baja (su pitcher
+        // es el que lanzó la alta de esa entrada); el visitante en la alta (el de la baja anterior)
+        $pitchedThrough = $leadInning === null ? null : ($homeWins ? $leadInning : $leadInning - 1);
+        $record = $pitchedThrough === null
+            ? $pitchers->first()
+            : $pitchers->filter(fn ($p) => ($p->entered_inning ?? 1) <= max($pitchedThrough, 1))->last() ?? $pitchers->first();
+
+        $starter = $pitchers->first();
+        // Entradas jugadas (el line score trae null en las que no se jugaron)
+        $played = max(count(array_filter($lineScore['away'] ?? [], fn ($v) => $v !== null)), count(array_filter($lineScore['home'] ?? [], fn ($v) => $v !== null)));
+        $starterOuts = $played > 0 && $played <= 5 ? 12 : 15;
+        if ($record->id === $starter->id && $pitchers->count() > 1 && $starter->outs < $starterOuts) {
+            $record = $pitchers->slice(1)->sortByDesc('outs')->first();
+        }
+
+        return $record->player_id ? $record->id : null;
+    }
+
+    private function trackLead(bool $homeWins, int $awayRuns, int $homeRuns, bool &$winnerAhead, ?int &$leadInning, int $inning): void
+    {
+        $ahead = $homeWins ? $homeRuns > $awayRuns : $awayRuns > $homeRuns;
+        if ($ahead && ! $winnerAhead) {
+            $leadInning = $inning;
+        }
+        $winnerAhead = $ahead;
+    }
+
+    private function playerCategory(string $group, string $key, string $label, string $abbr, Collection $players, ?callable $format = null, bool $ascending = false): array
     {
         return [
+            'group' => $group,
             'key' => $key,
             'label' => $label,
             'abbr' => $abbr,
             'type' => 'player',
             'leaders' => $players
-                ->filter(fn ($p) => $p[$key] !== null && $p[$key] > 0)
-                ->sort(fn ($a, $b) => [$b[$key], $a['name']] <=> [$a[$key], $b['name']])
+                ->filter(fn ($p) => $p[$key] !== null && ($ascending || $p[$key] > 0))
+                ->sort(fn ($a, $b) => $ascending
+                    ? [$a[$key], $a['name']] <=> [$b[$key], $b['name']]
+                    : [$b[$key], $a['name']] <=> [$a[$key], $b['name']])
                 ->take(self::LEADERS_PER_CATEGORY)
                 ->map(fn ($p) => [
+                    'player_id' => $p['player_id'],
                     'name' => $p['name'],
                     'position' => $p['position'],
                     'team' => $p['team'],
