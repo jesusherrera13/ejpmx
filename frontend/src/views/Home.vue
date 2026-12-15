@@ -204,33 +204,6 @@
 
             <!-- BLOQUE: PUBLICIDAD DE PATROCINADORES (al azar entre la vigente) -->
             <SponsoredAds placeholder />
-
-            <!-- BLOQUE: JUEGO DE ESTRELLAS 2026 -->
-            <v-card flat class="pa-5 rounded-lg bg-white">
-              <h2 class="text-h6 font-weight-black mb-4 border-bottom pb-2 text-grey-darken-4 d-flex align-center">
-                <v-icon icon="mdi-star-outline" class="mr-2" color="primary" />
-                Juego de Estrellas 2026
-              </h2>
-
-              <v-list lines="two" class="bg-transparent pa-0">
-                <v-list-item
-                  v-for="(starNews, idx) in allStarNews"
-                  :key="idx"
-                  class="px-0 py-3 border-bottom-dashed"
-                  link
-                >
-                  <template v-slot:prepend>
-                    <v-avatar color="#0A2240" class="text-white" size="36">
-                      <v-icon size="18">{{ starNews.icon }}</v-icon>
-                    </v-avatar>
-                  </template>
-
-                  <v-list-item-title class="text-subtitle-2 font-weight-bold text-wrap line-clamp-2 text-grey-darken-4">
-                    {{ starNews.title }}
-                  </v-list-item-title>
-                </v-list-item>
-              </v-list>
-            </v-card>
           </v-col>
         </v-row>
       </v-container>
@@ -294,15 +267,6 @@ const loadStandings = async () => {
     standingsLoading.value = false
   }
 }
-
-// SECCIÓN ADICIONAL: Juego de Estrellas 2026 (Columna Derecha)
-const allStarNews = ref([
-  { title: 'Cody Bellinger, cuarto Yankee en ser nombrado JMV del Juego de Estrellas', icon: 'mdi-baseball' },
-  { title: 'Entre debuts, finales de película y talento joven, la Semana de Estrellas no decepcionó', icon: 'mdi-trophy' },
-  { title: 'La Liga Americana pega temprano y conquista el Juego de Estrellas en Filadelfia', icon: 'mdi-star' },
-  { title: '¿Héroes o villanos? Los más abucheados y ovacionados del All-Star', icon: 'mdi-account-group' },
-  { title: 'Los mejores momentos en la historia del Festival de Jonrones', icon: 'mdi-fire' }
-])
 
 </script>
 
