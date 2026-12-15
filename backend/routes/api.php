@@ -48,6 +48,10 @@ Route::prefix('boxscore')->middleware('boxscore.client')->group(function () {
         Route::post('/players/{player}/card-photo', [BoxscoreAppController::class, 'saveCardPhoto'])->whereNumber('player')->middleware('throttle:30,1');
         Route::delete('/players/{player}/card-photo', [BoxscoreAppController::class, 'deleteCardPhoto'])->whereNumber('player');
         Route::get('/tournaments/{tournament}/stats/batting', [BoxscoreAppController::class, 'battingStats'])->whereNumber('tournament');
+        // Pestaña Roster de la app: ver, editar (doble clic) y quitar jugadores del roster del equipo
+        Route::get('/tournaments/{tournament}/teams/{team}/roster', [BoxscoreAppController::class, 'teamRoster'])->whereNumber(['tournament', 'team']);
+        Route::put('/tournaments/{tournament}/teams/{team}/roster/{player}', [BoxscoreAppController::class, 'updateRosterPlayer'])->whereNumber(['tournament', 'team', 'player'])->middleware('throttle:60,1');
+        Route::delete('/tournaments/{tournament}/teams/{team}/roster/{player}', [BoxscoreAppController::class, 'removeRosterPlayer'])->whereNumber(['tournament', 'team', 'player']);
     });
 });
 

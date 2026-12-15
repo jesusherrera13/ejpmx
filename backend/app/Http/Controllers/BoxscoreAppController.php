@@ -6,15 +6,19 @@ use App\Models\Game;
 use App\Models\GameBattingLine;
 use App\Models\GamePitchingLine;
 use App\Models\GamePlateAppearance;
+use App\Models\FieldingPosition;
 use App\Models\Player;
 use App\Models\Team;
 use App\Models\Tournament;
+use App\Models\TournamentRosterPlayer;
 use App\Models\User;
 use App\Services\PlayerPhoto;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 /**
  * API de la app de escritorio The Perfect Boxscore (/api/boxscore/*).
@@ -22,7 +26,8 @@ use Illuminate\Support\Facades\Hash;
  * Login con usuario (correo o nombre) y contraseña → token de Sanctum con la habilidad
  * "boxscore". Con él la app lee torneos, partidos, rosters y el box score de cada partido,
  * y guarda el scorecard que se captura en ella (lineup y jugadas) y las fotos de cada jugador (perfil y
- * tarjeta); también da las estadísticas de bateo de la temporada.
+ * tarjeta); también da las estadísticas de bateo de la temporada y deja editar y quitar jugadores del
+ * roster de un equipo (pestaña Roster).
  * Mismas reglas de visibilidad que la web: los administradores ven todo; el resto, lo suyo.
  *
  * Contrato propio para que los cambios de la web no rompan la app.
@@ -296,7 +301,134 @@ class BoxscoreAppController extends Controller
         ]);
     }
 
+    // ------------------------------------------------------------- roster
+    /**
+     * Roster del equipo en el torneo (pestaña Roster de la app), con el catálogo de posiciones y si la
+     * temporada ya empezó (el torneo tiene al menos un partido: quitar a un jugador es una baja).
+     */
+    public function teamRoster(Tournament $tournament, Team $team): JsonResponse
+    {
+        $this->ensureOwner($tournament);
+        $tournamentTeamId = $this->tournamentTeamId($tournament, $team);
+
+        return response()->json($this->rosterPayload($tournament, $team, $tournamentTeamId) + [
+            'positions' => FieldingPosition::orderBy('sort_order')->get(['id', 'code', 'name', 'name_en']),
+        ]);
+    }
+
+    /**
+     * Edita al jugador desde la pestaña Roster (doble clic): su nombre, CURP y fecha de nacimiento en el
+     * catálogo y su posición en el roster. Sólo cambia lo que viene en la petición.
+     */
+    public function updateRosterPlayer(Request $request, Tournament $tournament, Team $team, int $player): JsonResponse
+    {
+        $this->ensureOwner($tournament);
+        $tournamentTeamId = $this->tournamentTeamId($tournament, $team);
+        $rosterPlayer = TournamentRosterPlayer::where('tournament_team_id', $tournamentTeamId)
+            ->where('player_id', $player)->firstOrFail();
+        $model = Player::withTrashed()->findOrFail($player);
+
+        if ($request->has('curp')) {
+            $request->merge(['curp' => $request->filled('curp') ? Str::upper(trim((string) $request->curp)) : null]);
+        }
+        $validated = $request->validate([
+            'first_name' => 'sometimes|required|string|max:100',
+            'last_name' => 'sometimes|required|string|max:100',
+            'second_last_name' => 'sometimes|nullable|string|max:100',
+            'birthdate' => 'sometimes|nullable|date',
+            'curp' => ['sometimes', 'nullable', 'alpha_num', 'size:18',
+                Rule::unique('players', 'curp')->where('user_id', $model->user_id)->whereNull('deleted_at')->ignore($model->id)],
+            'fielding_position_id' => 'sometimes|nullable|integer|exists:fielding_positions,id',
+        ], [], [
+            'first_name' => 'nombre',
+            'last_name' => 'apellido paterno',
+            'second_last_name' => 'apellido materno',
+            'birthdate' => 'fecha de nacimiento',
+            'fielding_position_id' => 'posición',
+        ]);
+
+        DB::transaction(function () use ($validated, $model, $rosterPlayer) {
+            $playerData = array_intersect_key($validated, array_flip(['first_name', 'last_name', 'second_last_name', 'birthdate', 'curp']));
+            if ($playerData) {
+                $model->update($playerData);
+            }
+            if (array_key_exists('fielding_position_id', $validated)) {
+                $rosterPlayer->update(['fielding_position_id' => $validated['fielding_position_id']]);
+            }
+        });
+
+        $entry = collect($this->rosterPayload($tournament, $team, $tournamentTeamId)['data'])
+            ->firstWhere('player_id', $player);
+
+        return response()->json(['data' => $entry]);
+    }
+
+    /**
+     * Quita al jugador del roster (botón Quitar de la pestaña Roster). Usa la misma baja que la web
+     * (TournamentRosterController::destroy): queda en la bitácora de movimientos y, si la temporada ya
+     * empezó, es una baja formal. Devuelve el roster que queda.
+     */
+    public function removeRosterPlayer(Tournament $tournament, Team $team, int $player): JsonResponse
+    {
+        $this->ensureOwner($tournament);
+        $tournamentTeamId = $this->tournamentTeamId($tournament, $team);
+
+        $response = app(TournamentRosterController::class)->destroy($tournament, $team, $player);
+        $movement = $response->getData(true)['movement'] ?? null;
+
+        return response()->json($this->rosterPayload($tournament, $team, $tournamentTeamId) + [
+            'movement' => $movement ? [
+                'movement' => $movement['movement'],
+                'season_started' => (bool) $movement['season_started'],
+                'occurred_at' => $movement['occurred_at'],
+            ] : null,
+        ]);
+    }
+
     // ------------------------------------------------------------- helpers
+    /**
+     * Roster de un equipo para la pestaña Roster: {team, season_started, data: [jugador…]}.
+     */
+    private function rosterPayload(Tournament $tournament, Team $team, int $tournamentTeamId): array
+    {
+        $rows = DB::table('tournament_roster_players as r')
+            ->join('players as p', 'p.id', '=', 'r.player_id')
+            ->leftJoin('fielding_positions as fp', 'fp.id', '=', 'r.fielding_position_id')
+            ->where('r.tournament_team_id', $tournamentTeamId)
+            ->orderBy('p.first_name')
+            ->orderBy('p.last_name')
+            ->get(['p.id', 'p.first_name', 'p.last_name', 'p.second_last_name', 'p.curp', 'p.birthdate',
+                'p.deleted_at', 'r.fielding_position_id', 'fp.code', 'r.created_at']);
+
+        return [
+            'team' => $this->teamData($team),
+            'season_started' => $tournament->hasStarted(),
+            'data' => $rows->map(fn ($row) => [
+                'player_id' => (int) $row->id,
+                'name' => $this->playerName($row),
+                'first_name' => $row->first_name,
+                'last_name' => $row->last_name,
+                'second_last_name' => $row->second_last_name,
+                'curp' => $row->curp,
+                'birthdate' => $row->birthdate ? substr((string) $row->birthdate, 0, 10) : null,
+                'position_id' => $row->fielding_position_id === null ? null : (int) $row->fielding_position_id,
+                'position' => $row->code,
+                'added_at' => $row->created_at,
+                // Jugador eliminado del catálogo: sigue en el roster hasta que se quite
+                'deleted' => $row->deleted_at !== null,
+            ])->values()->all(),
+        ];
+    }
+
+    // El equipo debe estar inscrito en el torneo; devuelve el id de la inscripción
+    private function tournamentTeamId(Tournament $tournament, Team $team): int
+    {
+        $id = DB::table('tournament_team')->where('tournament_id', $tournament->id)->where('team_id', $team->id)->value('id');
+        abort_if($id === null, 404, 'El equipo no está inscrito en este torneo.');
+
+        return (int) $id;
+    }
+
     /**
      * Rosters del torneo por equipo: team_id => [{player_id, name, number, position}].
      *

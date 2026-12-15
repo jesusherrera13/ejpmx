@@ -405,6 +405,113 @@ class BoxscoreAppTest extends TestCase
             ->assertStatus(404);
     }
 
+    /** [id del torneo, id de Venados, id de Herrera, id de Franco] del torneo de seedGame. */
+    private function rosterIds(int $game): array
+    {
+        $tid = DB::table('games')->where('id', $game)->value('tournament_id');
+        $venados = DB::table('teams')->where('abbreviation', 'VEN')->where('user_id',
+            DB::table('tournaments')->where('id', $tid)->value('user_id'))->value('id');
+        $herrera = DB::table('players')->where('last_name', 'Herrera')->orderByDesc('id')->value('id');
+        $franco = DB::table('players')->where('last_name', 'Franco')->orderByDesc('id')->value('id');
+
+        return [$tid, $venados, $herrera, $franco];
+    }
+
+    public function test_roster_del_equipo_con_posiciones_y_temporada(): void
+    {
+        $owner = $this->user();
+        $token = $this->login();
+        [$tid, $venados] = $this->rosterIds($this->seedGame($owner->id));
+
+        $this->getJson("/api/boxscore/tournaments/$tid/teams/$venados/roster", $this->auth($token))
+            ->assertOk()
+            ->assertJsonPath('team.name', 'Venados')
+            ->assertJsonPath('season_started', true)       // ya tiene un partido
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.name', 'Jesús Herrera')
+            ->assertJsonPath('data.0.first_name', 'Jesús')
+            ->assertJsonPath('data.0.position', '2B')
+            ->assertJsonPath('data.1.position', null)
+            ->assertJsonStructure(['positions' => [['id', 'code', 'name']]]);
+
+        // Equipo que no está inscrito en el torneo
+        $otro = DB::table('teams')->insertGetId(['user_id' => $owner->id, 'name' => 'Algodoneros', 'short_name' => 'Algodoneros', 'abbreviation' => 'ALG']);
+        $this->getJson("/api/boxscore/tournaments/$tid/teams/$otro/roster", $this->auth($token))->assertStatus(404);
+    }
+
+    public function test_edita_al_jugador_del_roster(): void
+    {
+        $owner = $this->user();
+        $token = $this->login();
+        [$tid, $venados, $herrera] = $this->rosterIds($this->seedGame($owner->id));
+        $ss = DB::table('fielding_positions')->insertGetId(['code' => 'SSX', 'name' => 'Parador', 'name_en' => 'Shortstop']);
+        $url = "/api/boxscore/tournaments/$tid/teams/$venados/roster/$herrera";
+
+        $this->putJson($url, [
+            'first_name' => 'Jesús Manuel', 'second_last_name' => 'Quintero',
+            'curp' => 'heqj900101hslrns09', 'birthdate' => '1990-01-01', 'fielding_position_id' => $ss,
+        ], $this->auth($token))
+            ->assertOk()
+            ->assertJsonPath('data.name', 'Jesús Manuel Herrera Quintero')
+            ->assertJsonPath('data.curp', 'HEQJ900101HSLRNS09')
+            ->assertJsonPath('data.birthdate', '1990-01-01')
+            ->assertJsonPath('data.position', 'SSX');
+        $this->assertSame('Herrera', DB::table('players')->where('id', $herrera)->value('last_name'));
+
+        // Sin posición; lo que no viene no cambia
+        $this->putJson($url, ['fielding_position_id' => null], $this->auth($token))
+            ->assertOk()->assertJsonPath('data.position', null)->assertJsonPath('data.curp', 'HEQJ900101HSLRNS09');
+
+        $this->putJson($url, ['first_name' => '', 'curp' => 'corta'], $this->auth($token))
+            ->assertStatus(422)->assertJsonValidationErrors(['first_name', 'curp']);
+    }
+
+    public function test_quitar_del_roster_es_baja_si_la_temporada_ya_empezo(): void
+    {
+        $owner = $this->user();
+        $token = $this->login();
+        $game = $this->seedGame($owner->id);
+        [$tid, $venados, $herrera, $franco] = $this->rosterIds($game);
+        $url = fn ($player) => "/api/boxscore/tournaments/$tid/teams/$venados/roster/$player";
+
+        $this->deleteJson($url($herrera), [], $this->auth($token))
+            ->assertOk()
+            ->assertJsonPath('season_started', true)
+            ->assertJsonPath('movement.movement', 'baja')
+            ->assertJsonPath('movement.season_started', true)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.name', 'Luis Franco');
+        $this->assertDatabaseMissing('tournament_roster_players', ['tournament_id' => $tid, 'player_id' => $herrera]);
+        $this->assertDatabaseHas('roster_movements', ['player_id' => $herrera, 'movement' => 'baja', 'season_started' => true]);
+
+        // Ya no está en el roster
+        $this->deleteJson($url($herrera), [], $this->auth($token))->assertStatus(404);
+
+        // Sin partidos, quitarlo no es una baja de temporada
+        DB::table('game_plate_appearances')->delete();
+        DB::table('game_batting_lines')->delete();
+        DB::table('games')->delete();
+        $this->deleteJson($url($franco), [], $this->auth($token))
+            ->assertOk()
+            ->assertJsonPath('season_started', false)
+            ->assertJsonPath('movement.season_started', false)
+            ->assertJsonCount(0, 'data');
+    }
+
+    public function test_roster_de_otro_usuario_no_se_ve_ni_se_cambia(): void
+    {
+        $this->user();
+        $token = $this->login();
+        $otro = $this->user('Otro', 'otro@example.com');
+        [$tid, $venados, $herrera] = $this->rosterIds($this->seedGame($otro->id));
+        $url = "/api/boxscore/tournaments/$tid/teams/$venados/roster";
+
+        $this->getJson($url, $this->auth($token))->assertStatus(404);
+        $this->putJson("$url/$herrera", ['first_name' => 'X'], $this->auth($token))->assertStatus(404);
+        $this->deleteJson("$url/$herrera", [], $this->auth($token))->assertStatus(404);
+        $this->assertDatabaseHas('tournament_roster_players', ['player_id' => $herrera]);
+    }
+
     public function test_logout_revoca_solo_el_token_de_la_app(): void
     {
         $user = $this->user();
