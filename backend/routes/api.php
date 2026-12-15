@@ -20,6 +20,7 @@ use App\Http\Controllers\TournamentController;
 use App\Http\Controllers\TournamentPlayerController;
 use App\Http\Controllers\PlayerStatsController;
 use App\Http\Controllers\StandingsController;
+use App\Http\Controllers\RosterMovementController;
 use App\Http\Controllers\TournamentRosterController;
 use App\Http\Controllers\TournamentTeamController;
 use App\Http\Controllers\TournamentTeamPdfController;
@@ -113,6 +114,8 @@ Route::group(['middleware' => ['auth:sanctum']], function() {
     Route::post('/tournaments/{tournament}/teams', [TournamentTeamController::class, 'store']);
     Route::put('/tournaments/{tournament}/teams', [TournamentTeamController::class, 'sync']);
     Route::delete('/tournaments/{tournament}/teams/{team}', [TournamentTeamController::class, 'destroy']);
+    // Bitácora de altas y bajas de equipos y jugadores del torneo
+    Route::get('/tournaments/{tournament}/movements', [RosterMovementController::class, 'index']);
     Route::get('/tournaments/{tournament}/teams/{team}/players', [TournamentRosterController::class, 'index']);
     Route::post('/tournaments/{tournament}/teams/{team}/players', [TournamentRosterController::class, 'store']);
     Route::post('/tournaments/{tournament}/teams/{team}/players/import', [TournamentRosterController::class, 'import']);

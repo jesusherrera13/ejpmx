@@ -45,4 +45,15 @@ class Tournament extends Model
     {
         return $this->hasMany(Game::class);
     }
+
+    // La temporada ya empezó cuando el torneo tiene al menos un partido: quitar a un jugador es una baja
+    public function hasStarted(): bool
+    {
+        return $this->games()->exists();
+    }
+
+    public function rosterMovements(): HasMany
+    {
+        return $this->hasMany(RosterMovement::class);
+    }
 }

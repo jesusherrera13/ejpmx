@@ -27,6 +27,17 @@
             <div class="text-h6 font-weight-black text-grey-darken-4">Roster de {{ team?.name }}</div>
             <div class="text-body-2 text-grey-darken-1">Jugadores del equipo en esta temporada</div>
           </div>
+          <v-chip
+            v-if="seasonStarted"
+            size="small"
+            color="warning"
+            variant="tonal"
+            prepend-icon="mdi-calendar-check"
+            class="ml-4"
+            title="El torneo ya tiene partidos: quitar a un jugador del roster registra su baja"
+          >
+            Temporada iniciada
+          </v-chip>
         </div>
         <v-btn icon="mdi-close" variant="text" density="comfortable" @click="dialog = false" />
       </v-card-title>
@@ -96,9 +107,9 @@
                     size="x-small"
                     variant="text"
                     color="grey-darken-1"
-                    title="Quitar del roster"
+                    :title="seasonStarted ? 'Dar de baja del roster' : 'Quitar del roster'"
                     :disabled="saving"
-                    @click="removePlayer(item)"
+                    @click="requestRemove(item)"
                   />
                 </template>
               </v-data-table>
@@ -161,6 +172,51 @@
         </v-btn>
       </v-card-actions>
     </v-card>
+
+    <!-- Confirmación de baja: con la temporada iniciada, quitar a un jugador registra su baja -->
+    <v-dialog v-model="showBajaDialog" max-width="460px" persistent>
+      <v-card class="rounded-xl pa-2" theme="ejp">
+        <v-card-title class="text-h6 font-weight-black text-grey-darken-4 pt-4 px-4 d-flex align-center">
+          <v-icon icon="mdi-account-arrow-right" color="error" class="mr-2" />
+          Registrar baja
+        </v-card-title>
+        <v-card-text class="text-body-2 text-grey-darken-2">
+          <p class="mb-3">
+            La temporada ya empezó. Se registrará la <strong>baja</strong> de
+            <strong>{{ playerToRemove && fullName(playerToRemove) }}</strong> del equipo
+            <strong>{{ team?.name }}</strong> con fecha y hora:
+          </p>
+          <div class="d-flex align-center pa-3 rounded-lg bg-grey-lighten-4 mb-3">
+            <v-icon icon="mdi-clock-outline" size="18" class="mr-2 text-grey-darken-1" />
+            <span class="font-weight-bold text-grey-darken-4">{{ formatDateTime(bajaAt) }}</span>
+          </div>
+          <p class="mb-0">
+            El jugador quedará libre para darse de alta en otro equipo de este torneo.
+            Sus estadísticas de los partidos ya jugados se conservan.
+          </p>
+        </v-card-text>
+        <v-card-actions class="pa-4 pt-0 justify-end ga-2">
+          <v-btn
+            variant="outlined"
+            color="grey-darken-1"
+            class="text-capitalize rounded-pill px-5"
+            :disabled="saving"
+            @click="showBajaDialog = false"
+          >
+            Cancelar
+          </v-btn>
+          <v-btn
+            color="error"
+            variant="flat"
+            class="text-capitalize rounded-pill px-5 font-weight-bold"
+            :loading="saving"
+            @click="confirmBaja"
+          >
+            Registrar baja
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
 
     <!-- Carga del roster por Excel: se identifica a cada jugador por su CURP (o por su nombre completo) -->
     <ImportTemplateModal
@@ -234,9 +290,13 @@ const matchesSearch = (value, query) => normalize(value).includes(normalize(quer
 
 const fullName = player => [player.first_name, player.last_name, player.second_last_name].filter(Boolean).join(' ')
 
+// La temporada empezó cuando el torneo ya tiene partidos: quitar a un jugador es una baja
+const seasonStarted = ref(false)
+
 const apply = (data) => {
   roster.value = data.roster
   available.value = data.available
+  if (data.season_started !== undefined) seasonStarted.value = data.season_started
 }
 
 // Se carga cada vez que se abre para el equipo elegido
@@ -244,6 +304,7 @@ watch(() => [props.modelValue, props.team?.id], async ([open]) => {
   if (!open || !props.team) return
   roster.value = []
   available.value = []
+  seasonStarted.value = false
   search.value = ''
   loading.value = true
   try {
@@ -322,13 +383,50 @@ const updatePosition = async (player, positionId) => {
   }
 }
 
-const removePlayer = async (player) => {
+const formatDateTime = (value) => {
+  if (!value) return ''
+  // Un Date se usa tal cual; un texto «YYYY-MM-DD HH:mm:ss» del backend se pasa a ISO.
+  const date = value instanceof Date ? value : new Date(String(value).replace(' ', 'T'))
+  return Number.isNaN(date.getTime())
+    ? ''
+    : date.toLocaleString('es-MX', { dateStyle: 'long', timeStyle: 'short' })
+}
+
+// Con la temporada iniciada se pide confirmar la baja; antes, el jugador se quita directo
+const showBajaDialog = ref(false)
+const playerToRemove = ref(null)
+const bajaAt = ref(null)
+
+const requestRemove = (player) => {
   if (saving.value) return
+  if (!seasonStarted.value) {
+    removePlayer(player)
+    return
+  }
+  playerToRemove.value = player
+  bajaAt.value = new Date()
+  showBajaDialog.value = true
+}
+
+const confirmBaja = async () => {
+  const player = playerToRemove.value
+  const data = await removePlayer(player)
+  if (!data) return
+  showBajaDialog.value = false
+  notify.success(`Baja de ${fullName(player)} registrada el ${formatDateTime(data.movement?.occurred_at ?? new Date())}.`)
+}
+
+// Devuelve la respuesta (con el movimiento registrado) o null si falló
+const removePlayer = async (player) => {
+  if (saving.value) return null
   saving.value = true
   try {
-    apply(await teamsStore.removeRosterPlayer(props.tournamentId, props.team.id, player.id))
+    const data = await teamsStore.removeRosterPlayer(props.tournamentId, props.team.id, player.id)
+    apply(data)
+    return data
   } catch (error) {
     notify.error(getErrorMessage(error, 'Ocurrió un error al quitar al jugador'))
+    return null
   } finally {
     saving.value = false
   }

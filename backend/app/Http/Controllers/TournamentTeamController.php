@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\RosterMovement;
 use App\Models\Team;
 use App\Models\Tournament;
 use Illuminate\Http\Request;
@@ -56,7 +57,11 @@ class TournamentTeamController extends Controller
             'team_ids.*' => 'equipo',
         ]);
 
-        $tournament->teams()->syncWithoutDetaching($validated['team_ids']);
+        DB::transaction(function () use ($tournament, $validated) {
+            $newIds = array_values(array_diff($validated['team_ids'], $tournament->teams()->pluck('teams.id')->all()));
+            $tournament->teams()->syncWithoutDetaching($validated['team_ids']);
+            RosterMovement::recordTeams($tournament, $newIds, RosterMovement::ALTA);
+        });
 
         return response()->json($this->withRosterCount($tournament), 201);
     }
@@ -83,7 +88,13 @@ class TournamentTeamController extends Controller
         $allowed = Team::ownedBy($tournament->user_id)->where('is_active', true)->whereIn('id', $newIds)->count();
         abort_if($allowed !== count($newIds), 422, 'Alguno de los equipos no está disponible para este torneo.');
 
-        $tournament->teams()->sync($validated['team_ids']);
+        DB::transaction(function () use ($tournament, $validated, $newIds) {
+            $removedIds = array_values(array_diff($tournament->teams()->pluck('teams.id')->all(), $validated['team_ids']));
+            // Las bajas se registran antes de retirar al equipo, mientras su roster existe
+            RosterMovement::recordTeams($tournament, $removedIds, RosterMovement::BAJA);
+            $tournament->teams()->sync($validated['team_ids']);
+            RosterMovement::recordTeams($tournament, array_values($newIds), RosterMovement::ALTA);
+        });
 
         return response()->json($this->withRosterCount($tournament));
     }
@@ -93,7 +104,12 @@ class TournamentTeamController extends Controller
         $this->ensureOwner($tournament);
         $this->ensureWithoutCalendar($tournament);
 
-        $tournament->teams()->detach($team->id);
+        DB::transaction(function () use ($tournament, $team) {
+            if ($tournament->teams()->where('teams.id', $team->id)->exists()) {
+                RosterMovement::recordTeams($tournament, [$team->id], RosterMovement::BAJA);
+            }
+            $tournament->teams()->detach($team->id);
+        });
 
         return response()->json([
             'message' => 'Equipo retirado del torneo'

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Controllers\Concerns\HandlesSpreadsheets;
 use App\Models\Player;
+use App\Models\RosterMovement;
 use App\Models\Team;
 use App\Models\Tournament;
 use App\Models\TournamentRosterPlayer;
@@ -51,7 +52,7 @@ class TournamentRosterController extends Controller
             'player_ids.*' => 'jugador',
         ]);
 
-        DB::transaction(function () use ($validated, $tournament, $tournamentTeamId) {
+        DB::transaction(function () use ($validated, $tournament, $team, $tournamentTeamId) {
             foreach ($validated['player_ids'] as $playerId) {
                 TournamentRosterPlayer::create([
                     'tournament_team_id' => $tournamentTeamId,
@@ -59,6 +60,7 @@ class TournamentRosterController extends Controller
                     'player_id' => $playerId,
                 ]);
             }
+            RosterMovement::recordPlayers($tournament, $team->id, $validated['player_ids'], RosterMovement::ALTA);
         });
 
         return response()->json($this->payload($tournament, $team), 201);
@@ -79,14 +81,23 @@ class TournamentRosterController extends Controller
         return response()->json(['player_id' => $player, 'fielding_position_id' => $rosterPlayer->fielding_position_id]);
     }
 
-    // Por id para poder quitar también a un jugador que ya se eliminó del catálogo
+    /**
+     * Quita al jugador del roster (por id, para poder quitar también a uno que ya se eliminó del catálogo)
+     * y registra su baja con la fecha y hora. Si la temporada ya empezó es una baja formal; en ambos casos
+     * el jugador queda libre para darse de alta en otro equipo del torneo.
+     */
     public function destroy(Tournament $tournament, Team $team, int $player)
     {
         $tournamentTeamId = $this->rosterOwner($tournament, $team);
 
-        TournamentRosterPlayer::where('tournament_team_id', $tournamentTeamId)->where('player_id', $player)->delete();
+        $movement = DB::transaction(function () use ($tournament, $team, $tournamentTeamId, $player) {
+            $rosterPlayer = TournamentRosterPlayer::where('tournament_team_id', $tournamentTeamId)->where('player_id', $player)->firstOrFail();
+            $rosterPlayer->delete();
 
-        return response()->json($this->payload($tournament, $team));
+            return RosterMovement::recordPlayers($tournament, $team->id, [$player], RosterMovement::BAJA);
+        });
+
+        return response()->json($this->payload($tournament, $team) + ['movement' => $movement]);
     }
 
     /**
@@ -114,7 +125,8 @@ class TournamentRosterController extends Controller
         $created = 0;
         $errors = [];
 
-        DB::transaction(function () use ($analysis, $tournament, $tournamentTeamId, &$created, &$errors) {
+        DB::transaction(function () use ($analysis, $tournament, $team, $tournamentTeamId, &$created, &$errors) {
+            $added = [];
             foreach ($analysis as $item) {
                 if ($item['errors']) {
                     $errors[] = "Fila {$item['row']}: " . implode(' ', $item['errors']);
@@ -127,9 +139,11 @@ class TournamentRosterController extends Controller
                         'tournament_id' => $tournament->id,
                         'player_id' => $item['player_id'],
                     ]);
+                    $added[] = $item['player_id'];
                     $created++;
                 }
             }
+            RosterMovement::recordPlayers($tournament, $team->id, $added, RosterMovement::ALTA, 'excel');
         });
 
         return response()->json([
@@ -289,7 +303,7 @@ class TournamentRosterController extends Controller
             ->orderBy('last_name')
             ->get(self::PLAYER_COLUMNS);
 
-        return ['roster' => $roster, 'available' => $available];
+        return ['roster' => $roster, 'available' => $available, 'season_started' => $tournament->hasStarted()];
     }
 
     // El equipo debe estar inscrito en el torneo; devuelve el id de la inscripción
