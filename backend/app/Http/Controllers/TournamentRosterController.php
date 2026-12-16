@@ -101,6 +101,61 @@ class TournamentRosterController extends Controller
     }
 
     /**
+     * Transfiere al jugador a otro equipo del torneo: lo da de baja de este roster y de alta en el del equipo
+     * destino, conservando su posición. Es todo o nada, y ambos movimientos quedan en la bitácora.
+     */
+    public function transfer(Request $request, Tournament $tournament, Team $team, int $player)
+    {
+        $tournamentTeamId = $this->rosterOwner($tournament, $team);
+
+        $validated = $request->validate([
+            'to_team_id' => [
+                'required',
+                'integer',
+                Rule::notIn([$team->id]),
+                Rule::exists('tournament_team', 'team_id')->where('tournament_id', $tournament->id),
+            ],
+        ], [
+            'to_team_id.not_in' => 'El jugador ya está en el roster de este equipo.',
+            'to_team_id.exists' => 'El equipo destino no está inscrito en este torneo.',
+        ], ['to_team_id' => 'equipo destino']);
+
+        $toTeam = Team::findOrFail($validated['to_team_id']);
+        $toTournamentTeamId = $this->tournamentTeamId($tournament, $toTeam);
+
+        $movement = DB::transaction(function () use ($tournament, $team, $toTeam, $tournamentTeamId, $toTournamentTeamId, $player) {
+            $rosterPlayer = TournamentRosterPlayer::where('tournament_team_id', $tournamentTeamId)
+                ->where('player_id', $player)
+                ->lockForUpdate()
+                ->firstOrFail();
+            abort_if(Player::whereKey($player)->doesntExist(), 422, 'El jugador fue eliminado del catálogo: solo se puede dar de baja.');
+
+            // Renglón nuevo (no se actualiza el anterior) para que la fecha de alta sea la del nuevo equipo
+            $rosterPlayer->delete();
+            TournamentRosterPlayer::create([
+                'tournament_team_id' => $toTournamentTeamId,
+                'tournament_id' => $tournament->id,
+                'player_id' => $player,
+                'fielding_position_id' => $rosterPlayer->fielding_position_id,
+            ]);
+
+            $baja = RosterMovement::recordPlayers($tournament, $team->id, [$player], RosterMovement::BAJA, 'transferencia');
+            RosterMovement::recordPlayers($tournament, $toTeam->id, [$player], RosterMovement::ALTA, 'transferencia');
+
+            return $baja;
+        });
+
+        return response()->json($this->payload($tournament, $team) + [
+            'movement' => $movement,
+            'to_team' => [
+                'id' => $toTeam->id,
+                'name' => $toTeam->name,
+                'roster_count' => TournamentRosterPlayer::where('tournament_team_id', $toTournamentTeamId)->count(),
+            ],
+        ]);
+    }
+
+    /**
      * Vista previa de la carga del roster desde Excel/CSV (la plantilla de jugadores): el jugador se busca por CURP o,
      * con match_by_name, por nombre completo (APELLIDO1, APELLIDO2 y NOMBRE, o NOMBRE_COMPLETO). Sirve también
      * el export de jugadores; las demás columnas se ignoran.

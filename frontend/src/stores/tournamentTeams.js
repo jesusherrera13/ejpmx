@@ -82,6 +82,14 @@ export const useTournamentTeamsStore = defineStore('tournamentTeams', {
       return response.data
     },
 
+    // Baja de este roster y alta en el de otro equipo del torneo: { roster, available, movement, to_team }
+    async transferRosterPlayer(tournamentId, teamId, playerId, toTeamId) {
+      const response = await axiosClient.post(`/tournaments/${tournamentId}/teams/${teamId}/players/${playerId}/transfer`, { to_team_id: toTeamId })
+      this.setRosterCount(teamId, response.data.roster.length)
+      this.setRosterCount(response.data.to_team.id, response.data.to_team.roster_count)
+      return response.data
+    },
+
     // Vista previa de la carga del roster por Excel: { rows: [{ row, data, player_id, action, errors }] }
     // Busca por la columna CURP o, con options.match_by_name, por NOMBRE_COMPLETO
     async previewRosterFile(tournamentId, teamId, file, options = {}) {

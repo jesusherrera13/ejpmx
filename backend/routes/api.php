@@ -126,6 +126,7 @@ Route::group(['middleware' => ['auth:sanctum']], function() {
     Route::post('/tournaments/{tournament}/teams/{team}/players/import/preview', [TournamentRosterController::class, 'previewImport']);
     Route::put('/tournaments/{tournament}/teams/{team}/players/{player}', [TournamentRosterController::class, 'update'])->whereNumber('player');
     Route::delete('/tournaments/{tournament}/teams/{team}/players/{player}', [TournamentRosterController::class, 'destroy'])->whereNumber('player');
+    Route::post('/tournaments/{tournament}/teams/{team}/players/{player}/transfer', [TournamentRosterController::class, 'transfer'])->whereNumber('player');
     Route::get('/tournaments/{tournament}/players', [TournamentPlayerController::class, 'index']);
     Route::get('/tournaments/{tournament}/players/export/xlsx', [TournamentPlayerController::class, 'exportXlsx']);
     Route::get('/tournaments/{tournament}/players/export/pdf', [TournamentPlayerController::class, 'exportPdf']);

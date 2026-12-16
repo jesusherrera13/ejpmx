@@ -16,8 +16,9 @@ class RosterMovement extends Model
 
     public const MOVEMENTS = [self::ALTA, self::BAJA];
 
-    // Origen: a mano desde el panel, por carga de Excel o por alta/baja del equipo completo
-    public const SOURCES = ['manual', 'excel', 'equipo'];
+    // Origen: a mano desde el panel, por carga de Excel, por alta/baja del equipo completo
+    // o por transferencia (baja en un equipo y alta en otro del mismo torneo)
+    public const SOURCES = ['manual', 'excel', 'equipo', 'transferencia'];
 
     protected $fillable = [
         'tournament_id',

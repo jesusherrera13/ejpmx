@@ -105,6 +105,65 @@ class RosterMovementTest extends TestCase
         $this->assertSame(0, RosterMovement::whereNotNull('player_id')->count());
     }
 
+    public function test_transferir_da_de_baja_en_un_equipo_y_de_alta_en_el_otro(): void
+    {
+        $fog = $this->team('Familia Osuna Gaytán', 'FOG');
+        $jm = $this->team('Jaguares', 'JM');
+        $this->postJson("/api/tournaments/{$this->tournamentId}/teams", ['team_ids' => [$fog, $jm]])->assertCreated();
+        $this->addGame($fog, $jm);
+        $jesus = $this->player('Jesús', 'Herrera');
+        $this->postJson($this->playersUrl($fog), ['player_ids' => [$jesus]])->assertCreated();
+        $position = DB::table('fielding_positions')->value('id')
+            ?? DB::table('fielding_positions')->insertGetId(['code' => 'P', 'name' => 'Lanzador', 'name_en' => 'Pitcher']);
+        $this->putJson($this->playersUrl($fog, "/{$jesus}"), ['fielding_position_id' => $position])->assertOk();
+
+        $this->postJson($this->playersUrl($fog, "/{$jesus}/transfer"), ['to_team_id' => $jm])->assertOk()
+            ->assertJsonCount(0, 'roster')
+            ->assertJsonCount(0, 'available')
+            ->assertJsonPath('movement.movement', 'baja')
+            ->assertJsonPath('movement.team_id', $fog)
+            ->assertJsonPath('to_team.id', $jm)
+            ->assertJsonPath('to_team.roster_count', 1);
+
+        // Queda en el roster del nuevo equipo con su misma posición
+        $this->getJson($this->playersUrl($jm))->assertOk()
+            ->assertJsonCount(1, 'roster')
+            ->assertJsonPath('roster.0.id', $jesus)
+            ->assertJsonPath('roster.0.fielding_position_id', $position);
+
+        $movements = $this->getJson("/api/tournaments/{$this->tournamentId}/movements?player_id={$jesus}")->assertOk()->json();
+        $this->assertSame(
+            [['alta', $jm, 'transferencia'], ['baja', $fog, 'transferencia'], ['alta', $fog, 'manual']],
+            array_map(fn ($m) => [$m['movement'], $m['team_id'], $m['source']], $movements)
+        );
+    }
+
+    public function test_transferencia_invalida_no_cambia_nada(): void
+    {
+        $fog = $this->team('Familia Osuna Gaytán', 'FOG');
+        $jm = $this->team('Jaguares', 'JM');
+        $fuera = $this->team('No inscrito', 'NOI');
+        $this->postJson("/api/tournaments/{$this->tournamentId}/teams", ['team_ids' => [$fog, $jm]])->assertCreated();
+        $jesus = $this->player('Jesús', 'Herrera');
+        $this->postJson($this->playersUrl($fog), ['player_ids' => [$jesus]])->assertCreated();
+        $url = $this->playersUrl($fog, "/{$jesus}/transfer");
+
+        $this->postJson($url, [])->assertUnprocessable()->assertJsonValidationErrors('to_team_id');
+        $this->postJson($url, ['to_team_id' => $fog])->assertUnprocessable()->assertJsonValidationErrors('to_team_id');
+        $this->postJson($url, ['to_team_id' => $fuera])->assertUnprocessable()->assertJsonValidationErrors('to_team_id');
+        // No está en el roster de origen
+        $this->postJson($this->playersUrl($jm, "/{$jesus}/transfer"), ['to_team_id' => $fog])->assertNotFound();
+        // Eliminado del catálogo: solo se puede dar de baja
+        DB::table('players')->where('id', $jesus)->update(['deleted_at' => now()]);
+        $this->postJson($url, ['to_team_id' => $jm])->assertUnprocessable();
+
+        Sanctum::actingAs(User::create(['name' => 'Otro', 'email' => 'otro@example.com', 'password' => Hash::make('secreto123')]));
+        $this->postJson($url, ['to_team_id' => $jm])->assertNotFound();
+
+        $this->assertSame(1, RosterMovement::where('player_id', $jesus)->count());
+        $this->assertSame(1, DB::table('tournament_roster_players')->where('player_id', $jesus)->count());
+    }
+
     public function test_retirar_un_equipo_registra_su_baja_y_la_de_su_roster(): void
     {
         $fog = $this->team('Familia Osuna Gaytán', 'FOG');
