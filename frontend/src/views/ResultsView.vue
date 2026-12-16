@@ -192,6 +192,24 @@
                       </tbody>
                     </table>
                   </div>
+
+                  <!-- Lineups: abiertos en los partidos en juego; en los demás, al pedirlos -->
+                  <template v-if="hasLineups(game)">
+                    <div class="px-2 pb-2">
+                      <v-btn
+                        variant="text"
+                        size="small"
+                        color="brand-blue"
+                        class="text-none"
+                        :append-icon="lineupsOpen(game) ? 'mdi-chevron-up' : 'mdi-chevron-down'"
+                        :aria-expanded="lineupsOpen(game)"
+                        @click="toggleLineups(game)"
+                      >
+                        {{ lineupsOpen(game) ? 'Ocultar lineups' : 'Ver lineups' }}
+                      </v-btn>
+                    </div>
+                    <GameLineups v-if="lineupsOpen(game)" :game="game" :lineups="game.lineups!" />
+                  </template>
                 </v-card>
               </div>
             </template>
@@ -210,12 +228,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   usePublicGamesStore, todayString, parseDay, formatTime, teamColor, teamInitials,
   STATUS_LABELS, type PublicGame,
 } from '@/stores/publicGames'
+import GameLineups from '@/components/GameLineups.vue'
 import SiteFooter from '@/components/SiteFooter.vue'
 import SiteHeader from '@/components/SiteHeader.vue'
 import SponsoredAds from '@/components/SponsoredAds.vue'
@@ -289,6 +308,16 @@ const inningValue = (game: PublicGame, side: 'away' | 'home', inning: number) =>
   return isLastHome && awayBatted && game.status === 'final' ? 'X' : '–'
 }
 
+// ---- Lineups ----
+
+const hasLineups = (game: PublicGame) => !!game.lineups && (game.lineups.away.length > 0 || game.lineups.home.length > 0)
+// Lo que el visitante abrió o cerró a mano, por partido
+const lineupsToggled = ref<Record<number, boolean>>({})
+const lineupsOpen = (game: PublicGame) => lineupsToggled.value[game.id] ?? game.status === 'in_progress'
+const toggleLineups = (game: PublicGame) => {
+  lineupsToggled.value[game.id] = !lineupsOpen(game)
+}
+
 // ---- Navegación (todo pasa por la URL) ----
 
 const setQuery = (changes: Record<string, string | number | null | undefined>) => {
@@ -323,21 +352,54 @@ const loadDates = async () => {
   }
 }
 
+const fetchDay = (id: number) => store.fetchGames(id, { date: date.value, team_id: teamId.value, lineups: 1 })
+
+// Cada carga invalida las anteriores: una respuesta atrasada no pisa a la del día elegido
+let request = 0
+
 const loadGames = async () => {
   if (!tournamentId.value) return
+  const current = ++request
   loading.value = true
   failed.value = false
   try {
-    const page = await store.fetchGames(tournamentId.value, { date: date.value, team_id: teamId.value })
-    games.value = page.games
+    const page = await fetchDay(tournamentId.value)
+    if (current === request) games.value = page.games
   } catch (error) {
+    if (current !== request) return
     console.error('Error al cargar los partidos:', error)
     games.value = []
     failed.value = true
   } finally {
-    loading.value = false
+    if (current === request) loading.value = false
   }
 }
+
+// Con partidos en juego (o en el día de hoy, que pueden empezar) se actualiza solo, sin parpadeo
+const POLL_MS = 15000
+let pollTimer: ReturnType<typeof setInterval> | undefined
+
+const pollGames = async () => {
+  if (document.hidden || loading.value || failed.value || !tournamentId.value || !games.value.length) return
+  if (date.value !== todayString() && !games.value.some(game => game.status === 'in_progress')) return
+  const current = ++request
+  try {
+    const page = await fetchDay(tournamentId.value)
+    if (current === request) games.value = page.games
+  } catch (error) {
+    // Se queda lo último que se vio; se reintenta en la siguiente vuelta
+    console.error('Error al actualizar los partidos:', error)
+  }
+}
+
+onMounted(() => {
+  pollTimer = setInterval(pollGames, POLL_MS)
+  document.addEventListener('visibilitychange', pollGames)
+})
+onBeforeUnmount(() => {
+  clearInterval(pollTimer)
+  document.removeEventListener('visibilitychange', pollGames)
+})
 
 // Sin fecha en la URL: hoy si hay juego; si no, el siguiente día con juego (o el último jugado)
 const defaultDate = () => gameDates.value.includes(today)

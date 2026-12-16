@@ -29,6 +29,33 @@ export interface PublicGameSide extends Partial<PublicTeam> {
   line: Array<number | null> | null
 }
 
+// Al bat, en espera (on deck) y el que le sigue
+export type LineupTurn = 'at_bat' | 'on_deck' | 'in_hole'
+
+export interface LineupPlayer {
+  order: number
+  is_substitute: boolean
+  entered_inning: number | null
+  replaced: boolean
+  player_id: number | null
+  name: string
+  photo_url: string | null
+  position: string | null
+  ab: number
+  r: number
+  h: number
+  rbi: number
+  bb: number
+  so: number
+  turn: LineupTurn | null
+}
+
+export interface GameLineups {
+  live: { inning: number, half: 'top' | 'bottom', outs: number, batting: 'away' | 'home' } | null
+  away: LineupPlayer[]
+  home: LineupPlayer[]
+}
+
 export interface PublicGame {
   id: number
   date: string
@@ -41,6 +68,8 @@ export interface PublicGame {
   game_number: number | null
   away: PublicGameSide
   home: PublicGameSide
+  // Solo si se piden (lineups: 1)
+  lineups?: GameLineups
 }
 
 export interface PublicGamesPage {
@@ -58,6 +87,7 @@ export interface GamesQuery {
   before?: number
   after?: number
   team_id?: number | null
+  lineups?: 1
 }
 
 export interface StandingRow {

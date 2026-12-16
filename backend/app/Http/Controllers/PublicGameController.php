@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Game;
 use App\Models\Team;
 use App\Models\Tournament;
+use App\Services\GameLineups;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -15,11 +16,16 @@ use Illuminate\Support\Facades\DB;
  *  - tournaments: torneos que se pueden ver, con su primer y último día de juego y sus equipos
  *  - dates: días con partidos de un torneo (para la tira de fechas y el calendario)
  *  - games: partidos de un día (date=) o de una ventana de días con juego alrededor de una fecha
- *    (around=, before= días antes, after= días desde esa fecha), como el ticker de MLB/LMB
+ *    (around=, before= días antes, after= días desde esa fecha), como el ticker de MLB/LMB.
+ *    Con lineups=1 cada partido trae sus lineups y, si está en juego, quién está al bat (ver GameLineups)
  */
 class PublicGameController extends Controller
 {
     private const TEAM_COLUMNS = ['id', 'name', 'short_name', 'abbreviation'];
+
+    public function __construct(private GameLineups $lineups)
+    {
+    }
 
     public function tournaments()
     {
@@ -61,7 +67,9 @@ class PublicGameController extends Controller
             'before' => 'nullable|integer|min:0|max:14',
             'after' => 'nullable|integer|min:0|max:14',
             'team_id' => 'nullable|integer',
+            'lineups' => 'nullable|boolean',
         ]);
+        $withLineups = (bool) ($validated['lineups'] ?? false);
         $teamId = $validated['team_id'] ?? null;
         $dates = $this->gameDates($tournament, $teamId);
 
@@ -82,6 +90,7 @@ class PublicGameController extends Controller
             ->whereBetween('scheduled_at', ["{$from} 00:00:00", "{$to} 23:59:59"])
             ->when($teamId, fn ($query) => $query->where(fn ($q) => $q->where('home_team_id', $teamId)->orWhere('away_team_id', $teamId)))
             ->with(['homeTeam:' . implode(',', self::TEAM_COLUMNS), 'awayTeam:' . implode(',', self::TEAM_COLUMNS)])
+            ->when($withLineups, fn ($query) => $query->with(['battingLines.player', 'battingLines.plateAppearances']))
             ->orderBy('scheduled_at')
             ->orderBy('game_number')
             ->get();
@@ -94,7 +103,8 @@ class PublicGameController extends Controller
             'to' => $to,
             'prev_date' => $from === null ? $dates->last() : $dates->filter(fn ($date) => $date < $from)->last(),
             'next_date' => $to === null ? null : $dates->first(fn ($date) => $date > $to),
-            'games' => $games->map(fn (Game $game) => $this->present($game, $records))->values(),
+            'games' => $games->map(fn (Game $game) => $this->present($game, $records)
+                + ($withLineups ? ['lineups' => $this->lineups->present($game)] : []))->values(),
         ]);
     }
 
