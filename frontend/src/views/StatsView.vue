@@ -134,7 +134,7 @@
           </v-row>
 
           <div v-if="data?.players.length" class="text-xxs text-grey mb-6">
-            PRO, OBP, SLG y OPS: sólo jugadores con al menos 2.5 apariciones al bat por partido de su equipo.
+            PRO, OBP, SLG y OPS: sólo jugadores con al menos 2.3 apariciones al bat por partido de su equipo.
           </div>
 
           <!-- Tabla completa, la misma del panel de administración -->
