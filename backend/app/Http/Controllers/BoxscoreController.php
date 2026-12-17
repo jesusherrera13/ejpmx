@@ -113,7 +113,9 @@ class BoxscoreController extends Controller
                 'batting.*.plate_appearances.*.out_during_order' => 'nullable|integer|min:1|max:99',
                 'batting.*.plate_appearances.*.out_type' => ['nullable', Rule::in(GamePlateAppearance::OUT_TYPES)],
                 'batting.*.plate_appearances.*.stolen_bases' => 'nullable|array|max:3',
-                'batting.*.plate_appearances.*.stolen_bases.*' => ['integer', 'distinct', Rule::in(GamePlateAppearance::STEALABLE)],
+                // Sin 'distinct': compara las jugadas de todo el partido y rechazaría que dos corredores roben la misma
+                // base. Las repetidas en una misma jugada se quitan al guardar
+                'batting.*.plate_appearances.*.stolen_bases.*' => ['integer', Rule::in(GamePlateAppearance::STEALABLE)],
                 'batting.*.plate_appearances.*.dp_runner_order' => 'nullable|integer|min:1|max:99',
                 'batting.*.plate_appearances.*.dp_notation' => 'nullable|string|max:20',
                 'batting.*.plate_appearances.*.runner_order' => 'nullable|integer|min:1|max:99',

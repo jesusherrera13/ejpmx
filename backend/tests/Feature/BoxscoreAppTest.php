@@ -354,6 +354,27 @@ class BoxscoreAppTest extends TestCase
             ->where('placeholder', 'Emergente')->count()); // el lineup anterior se reemplazó
     }
 
+    /** Varias jugadas del partido pueden robar la misma base; repetida en una misma jugada cuenta una vez. */
+    public function test_varios_jugadores_roban_la_misma_base(): void
+    {
+        $owner = $this->user();
+        $token = $this->login();
+        $game = $this->seedGame($owner->id);
+        $g = DB::table('games')->find($game);
+        $single = fn (int $inning, array $steals) => ['inning' => $inning, 'result' => '1B', 'bases' => max($steals), 'stolen_bases' => $steals];
+
+        $this->putJson("/api/boxscore/games/$game", $this->scorecardPayload($game, ['batting' => [
+            ['team_id' => $g->away_team_id, 'placeholder' => 'Bateador 1', 'plate_appearances' => [$single(1, [2]), $single(3, [2, 3])]],
+            ['team_id' => $g->away_team_id, 'placeholder' => 'Bateador 2', 'plate_appearances' => [$single(1, [2, 2])]],
+            ['team_id' => $g->home_team_id, 'placeholder' => 'Bateador 1', 'plate_appearances' => [$single(1, [2])]],
+        ]]), $this->auth($token))
+            ->assertOk()
+            ->assertJsonPath('data.away.batting.0.plays.0.stolen_bases', '2')
+            ->assertJsonPath('data.away.batting.0.plays.1.stolen_bases', '2,3')
+            ->assertJsonPath('data.away.batting.1.plays.0.stolen_bases', '2')
+            ->assertJsonPath('data.home.batting.0.plays.0.stolen_bases', '2');
+    }
+
     public function test_guarda_los_lanzadores_de_la_app_y_los_devuelve(): void
     {
         $owner = $this->user();
