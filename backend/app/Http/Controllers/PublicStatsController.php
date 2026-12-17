@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Game;
 use App\Models\Player;
 use App\Models\Tournament;
 use Illuminate\Database\Eloquent\Builder;
@@ -20,7 +21,7 @@ class PublicStatsController extends Controller
 {
     // Turnos al bat por partido del equipo para calificar en promedios (MLB usa 3.1 con 9 entradas;
     // los torneos amateur juegan menos entradas)
-    private const QUALIFYING_PA_PER_GAME = 2.5;
+    private const QUALIFYING_PA_PER_GAME = 2.3;
 
     // Outs por partido del equipo para calificar en ERA (MLB: 1 entrada por partido)
     private const QUALIFYING_OUTS_PER_GAME = 3;
@@ -72,7 +73,7 @@ class PublicStatsController extends Controller
         }
 
         $stats = $this->statsCalculator->stats(new Request(), $tournament);
-        $teamGames = $this->teamGames(new Request(), $tournament);
+        $teamGames = $this->teamGames($tournament, $stats['date']);
         $players = collect($stats['players']);
         $qualified = $players->filter(fn ($p) => $this->qualifies($p, $teamGames));
 
@@ -116,7 +117,7 @@ class PublicStatsController extends Controller
         $this->ensurePublic($tournament);
 
         $stats = $this->statsCalculator->stats($request, $tournament);
-        $teamGames = $this->teamGames($request, $tournament);
+        $teamGames = $this->teamGames($tournament, $stats['date']);
         $players = collect($stats['players']);
 
         $photos = Player::withTrashed()->whereIn('id', $players->pluck('player_id')->unique())->get()
@@ -134,13 +135,28 @@ class PublicStatsController extends Controller
     }
 
     /**
-     * Partidos jugados por cada equipo a la fecha del request: [team_id => G + P].
+     * Partidos terminados de cada equipo hasta la fecha: [team_id => juegos]. Un partido en juego no cuenta
+     * (sus turnos sí suman al jugador), para no exigir de golpe los turnos de un juego que aún no acaba.
      */
-    private function teamGames(Request $request, Tournament $tournament): Collection
+    private function teamGames(Tournament $tournament, string $date): Collection
     {
-        $standings = $this->standingsCalculator->standings($request, $tournament);
+        $counts = [];
+        $games = Game::where('tournament_id', $tournament->id)
+            ->whereNotNull('home_score')
+            ->whereNotNull('away_score')
+            ->whereDate('scheduled_at', '<=', $date)
+            ->get(['id', 'scheduled_at', 'status', 'home_team_id', 'away_team_id', 'home_score', 'away_score']);
 
-        return collect($standings['standings'])->mapWithKeys(fn ($row) => [$row['team']->id => $row['w'] + $row['l']]);
+        foreach ($games as $game) {
+            if ($game->effectiveStatus() !== 'final') {
+                continue;
+            }
+            foreach ([$game->home_team_id, $game->away_team_id] as $teamId) {
+                $counts[$teamId] = ($counts[$teamId] ?? 0) + 1;
+            }
+        }
+
+        return collect($counts);
     }
 
     /**

@@ -44,15 +44,15 @@ class PublicBattingStatsTest extends TestCase
     }
 
     /**
-     * Partido terminado (visitante 2 - local 5) con el bateo de los jugadores: [player_id, lado, columnas].
+     * Partido (visitante 2 - local 5, terminado salvo otro estado) con el bateo de los jugadores: [player_id, lado, columnas].
      */
-    private function game(string $date, array $lines): void
+    private function game(string $date, array $lines, string $status = 'final'): void
     {
         $number = DB::table('games')->count() + 1;
         $game = DB::table('games')->insertGetId([
             'tournament_id' => $this->tournament, 'round' => 1, 'matchday' => $number, 'series' => $number, 'series_game' => 1, 'game_number' => $number,
             'home_team_id' => $this->teams['home'], 'away_team_id' => $this->teams['away'],
-            'scheduled_at' => "{$date} 19:00:00", 'status' => 'final', 'home_score' => 5, 'away_score' => 2,
+            'scheduled_at' => "{$date} 19:00:00", 'status' => $status, 'home_score' => 5, 'away_score' => 2,
         ]);
         foreach ($lines as $order => [$player, $side, $stats]) {
             DB::table('game_batting_lines')->insert($stats + [
@@ -82,7 +82,7 @@ class PublicBattingStatsTest extends TestCase
             $players['José Pérez']['team']['abbreviation'],
         ]);
         $this->assertEqualsWithDelta(0.429, $players['José Pérez']['avg'], 0.0001);
-        // 8 apariciones en 2 partidos de su equipo califican (2.5 por partido); 1 en 2 no
+        // 8 apariciones en 2 partidos de su equipo califican (2.3 por partido); 1 en 2 no
         $this->assertTrue($players['José Pérez']['qualified']);
         $this->assertFalse($players['Luis Ibarra']['qualified']);
         $this->assertArrayHasKey('photo_url', $players['Luis Ibarra']);
@@ -90,6 +90,23 @@ class PublicBattingStatsTest extends TestCase
         // Antes del segundo partido sólo cuenta el primero
         $before = $this->getJson("/api/public/tournaments/{$this->tournament}/stats/batting?date=2026-12-10")->json();
         $this->assertSame([1, 1], [$before['games'], collect($before['players'])->firstWhere('name', 'José Pérez')['hr']]);
+    }
+
+    public function test_el_partido_en_juego_no_sube_los_turnos_para_calificar(): void
+    {
+        $veterano = $this->player('Carlos', 'Mora');
+        $nuevo = $this->player('Alonso', 'Morales');
+        $this->game('2026-12-14', [[$veterano, 'home', ['pa' => 3, 'ab' => 3, 'h' => 1]]]);
+        // En juego: sus turnos cuentan, pero el equipo lleva sólo 1 partido terminado (2.3 apariciones)
+        $this->game('2026-12-16', [
+            [$veterano, 'home', ['pa' => 2, 'ab' => 2, 'h' => 1]],
+            [$nuevo, 'home', ['pa' => 4, 'ab' => 4, 'h' => 2]],
+        ], 'in_progress');
+
+        $players = collect($this->getJson("/api/public/tournaments/{$this->tournament}/stats/batting?date=2026-12-16")->json('players'))->keyBy('name');
+
+        $this->assertTrue($players['Alonso Morales']['qualified']);
+        $this->assertTrue($players['Carlos Mora']['qualified']);
     }
 
     public function test_torneo_sin_bateo_capturado(): void
