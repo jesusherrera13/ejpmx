@@ -70,6 +70,7 @@ Route::get('/public/tournaments/{tournament}/games', [PublicGameController::clas
 Route::get('/public/tournaments/{tournament}/standings', [PublicStatsController::class, 'standings']);
 Route::get('/public/standings/featured', [PublicStatsController::class, 'featuredStandings']);
 Route::get('/public/leaders', [PublicStatsController::class, 'leaders']);
+Route::get('/public/tournaments/{tournament}/stats/batting', [PublicStatsController::class, 'battingStats']);
 
 Route::group(['middleware' => ['auth:sanctum']], function() {
 

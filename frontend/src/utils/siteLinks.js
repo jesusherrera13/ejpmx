@@ -4,6 +4,6 @@ export const mainLinks = [
   { title: 'RESULTADOS', to: { name: 'Results' } },
   { title: 'POSICIONES', to: { name: 'Standings' } },
   { title: 'CALENDARIO', to: { name: 'Results' } },
-  { title: 'ESTADÍSTICAS' },
+  { title: 'ESTADÍSTICAS', to: { name: 'Stats' } },
   { title: 'JUGADORES' },
 ]

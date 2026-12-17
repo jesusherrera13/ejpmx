@@ -8,6 +8,7 @@ import GameBoxscoreView from '@/views/GameBoxscoreView.vue'
 import BlogPostView from '@/views/BlogPostView.vue'
 import ResultsView from '@/views/ResultsView.vue'
 import StandingsView from '@/views/StandingsView.vue'
+import StatsView from '@/views/StatsView.vue'
 
 const routes = [
   {
@@ -32,6 +33,12 @@ const routes = [
     path: '/posiciones',
     name: 'Standings',
     component: StandingsView
+  },
+  {
+    // Estadísticas públicas: líderes por estadística y bateo de todos los jugadores (?torneo=&fecha=)
+    path: '/estadisticas',
+    name: 'Stats',
+    component: StatsView
   },
   {
     path: '/login',

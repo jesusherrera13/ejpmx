@@ -152,6 +152,40 @@ export interface PublicLeaders {
   categories: LeaderCategory[]
 }
 
+// Bateo de un jugador con un equipo (página Estadísticas)
+export interface BattingStatRow {
+  player_id: number
+  name: string
+  position: string | null
+  photo_url: string | null
+  team: PublicTeam
+  g: number
+  pa: number
+  ab: number
+  r: number
+  h: number
+  doubles: number
+  triples: number
+  hr: number
+  rbi: number
+  bb: number
+  so: number
+  sb: number
+  avg: number | null
+  obp: number | null
+  slg: number | null
+  ops: number | null
+  // Suficientes turnos para los promedios (los mismos que los líderes de la portada)
+  qualified: boolean
+}
+
+export interface PublicBattingStats {
+  tournament: { id: number, name: string }
+  date: string
+  games: number
+  players: BattingStatRow[]
+}
+
 const STORAGE_KEY = 'ejpmx.portal.tournament'
 
 let tournamentsRequest: Promise<PublicTournament[]> | null = null
@@ -207,6 +241,12 @@ export const usePublicGamesStore = defineStore('publicGames', {
 
     async fetchStandings (tournamentId: number): Promise<PublicStandings> {
       const response = await axiosClient.get(`/public/tournaments/${tournamentId}/standings`)
+      return response.data
+    },
+
+    // Bateo de todos los jugadores del torneo a una fecha (sin fecha, hoy)
+    async fetchBattingStats (tournamentId: number, date?: string | null): Promise<PublicBattingStats> {
+      const response = await axiosClient.get(`/public/tournaments/${tournamentId}/stats/batting`, { params: { date: date || undefined } })
       return response.data
     },
 

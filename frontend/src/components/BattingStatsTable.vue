@@ -88,7 +88,8 @@ const HEADERS = [
   stat('OPS', 'ops', 'OBP + SLG')
 ]
 
-const sortBy = ref([{ key: 'hr', order: 'desc' }])
+// v-model:sort-by opcional: la página pública ordena la tabla al elegir un líder
+const sortBy = defineModel('sortBy', { default: () => [{ key: 'hr', order: 'desc' }] })
 // Equipo filtrado: v-model:team-id para que la descarga exporte lo mismo
 const teamId = defineModel('teamId', { default: null })
 const search = ref('')

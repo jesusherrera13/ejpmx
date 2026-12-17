@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\DB;
  *  - featuredStandings: posiciones de algunos torneos al azar (portada)
  *  - standings: posiciones completas de un torneo
  *  - leaders: líderes de bateo (AVG, HR, RBI) y de pitcheo (W, K, ERA) de un torneo (o de uno al azar), como en MLB
+ *  - battingStats: bateo de todos los jugadores de un torneo a una fecha (página Estadísticas)
  */
 class PublicStatsController extends Controller
 {
@@ -71,11 +72,9 @@ class PublicStatsController extends Controller
         }
 
         $stats = $this->statsCalculator->stats(new Request(), $tournament);
-        $standings = $this->standingsCalculator->standings(new Request(), $tournament);
-
-        $teamGames = collect($standings['standings'])->mapWithKeys(fn ($row) => [$row['team']->id => $row['w'] + $row['l']]);
+        $teamGames = $this->teamGames(new Request(), $tournament);
         $players = collect($stats['players']);
-        $qualified = $players->filter(fn ($p) => $p['pa'] > 0 && $p['pa'] >= ($teamGames[$p['team']['id']] ?? 0) * self::QUALIFYING_PA_PER_GAME);
+        $qualified = $players->filter(fn ($p) => $this->qualifies($p, $teamGames));
 
         $pitchers = $this->pitchingStats($tournament, $stats['date']);
         $qualifiedPitchers = $pitchers->filter(fn ($p) => $p['outs'] > 0 && $p['outs'] >= ($teamGames[$p['team']['id']] ?? 0) * self::QUALIFYING_OUTS_PER_GAME);
@@ -106,6 +105,50 @@ class PublicStatsController extends Controller
             'games' => $stats['games'],
             'categories' => $categories,
         ]);
+    }
+
+    /**
+     * Bateo de todos los jugadores del torneo a la fecha (sin fecha, hoy), como Estadísticas del panel.
+     * Cada jugador trae su foto y si califica para los promedios (mismos turnos mínimos que los líderes).
+     */
+    public function battingStats(Request $request, Tournament $tournament)
+    {
+        $this->ensurePublic($tournament);
+
+        $stats = $this->statsCalculator->stats($request, $tournament);
+        $teamGames = $this->teamGames($request, $tournament);
+        $players = collect($stats['players']);
+
+        $photos = Player::withTrashed()->whereIn('id', $players->pluck('player_id')->unique())->get()
+            ->mapWithKeys(fn (Player $p) => [$p->id => $p->photo_url]);
+
+        return response()->json([
+            'tournament' => ['id' => $tournament->id, 'name' => $tournament->name],
+            'date' => $stats['date'],
+            'games' => $stats['games'],
+            'players' => $players->map(fn ($p) => $p + [
+                'qualified' => $this->qualifies($p, $teamGames),
+                'photo_url' => $photos[$p['player_id']] ?? null,
+            ])->values(),
+        ]);
+    }
+
+    /**
+     * Partidos jugados por cada equipo a la fecha del request: [team_id => G + P].
+     */
+    private function teamGames(Request $request, Tournament $tournament): Collection
+    {
+        $standings = $this->standingsCalculator->standings($request, $tournament);
+
+        return collect($standings['standings'])->mapWithKeys(fn ($row) => [$row['team']->id => $row['w'] + $row['l']]);
+    }
+
+    /**
+     * Califica para los promedios: suficientes apariciones al bat por partido de su equipo.
+     */
+    private function qualifies(array $player, Collection $teamGames): bool
+    {
+        return $player['pa'] > 0 && $player['pa'] >= ($teamGames[$player['team']['id']] ?? 0) * self::QUALIFYING_PA_PER_GAME;
     }
 
     /**
