@@ -22,23 +22,24 @@ class GameLineups
     private const SIDES = ['away', 'home'];
 
     /**
-     * AVG de cada jugador en el torneo (H / AB de todos sus partidos) hasta un día, inclusive: [player_id => AVG].
+     * AVG de cada jugador o equipo en el torneo (H / AB de todos sus partidos) hasta un día, inclusive: [id => AVG].
      * No trae a los que aún no tienen turnos oficiales.
      *
+     * @param  'player_id'|'team_id'  $by
      * @return array<int, float>
      */
-    public function seasonAverages(int $tournamentId, string $date, Collection $playerIds): array
+    public function seasonAverages(int $tournamentId, string $date, string $by, Collection $ids): array
     {
         return DB::table('game_batting_lines')
             ->join('games', 'games.id', '=', 'game_batting_lines.game_id')
             ->where('games.tournament_id', $tournamentId)
             ->where('games.scheduled_at', '<=', "{$date} 23:59:59")
-            ->whereIn('game_batting_lines.player_id', $playerIds->filter()->unique()->values())
-            ->groupBy('game_batting_lines.player_id')
-            ->selectRaw('game_batting_lines.player_id, SUM(game_batting_lines.h) as h, SUM(game_batting_lines.ab) as ab')
+            ->whereIn("game_batting_lines.{$by}", $ids->filter()->unique()->values())
+            ->groupBy("game_batting_lines.{$by}")
+            ->selectRaw("game_batting_lines.{$by} as id, SUM(game_batting_lines.h) as h, SUM(game_batting_lines.ab) as ab")
             ->get()
             ->filter(fn ($row) => $row->ab > 0)
-            ->mapWithKeys(fn ($row) => [(int) $row->player_id => round($row->h / $row->ab, 3)])
+            ->mapWithKeys(fn ($row) => [(int) $row->id => round($row->h / $row->ab, 3)])
             ->all();
     }
 
@@ -46,9 +47,10 @@ class GameLineups
      * Espera cargadas battingLines.player, battingLines.plateAppearances y pitchingLines.player.
      *
      * @param  array<int, float>  $averages  AVG de la temporada por jugador (ver seasonAverages)
-     * @return array{live: ?array, away: array, home: array}
+     * @param  array<int, float>  $teamAverages  AVG de la temporada por equipo
+     * @return array{live: ?array, away: array, home: array, team_avg: array{away: ?float, home: ?float}}
      */
-    public function present(Game $game, array $averages): array
+    public function present(Game $game, array $averages, array $teamAverages): array
     {
         $teamIds = ['away' => $game->away_team_id, 'home' => $game->home_team_id];
         $slots = $sequences = [];
@@ -63,6 +65,7 @@ class GameLineups
             $turns = $live && $live['batting'] === $side ? $live['turns'] : [];
             $result[$side] = $this->rows($slots[$side], $turns, $averages);
         }
+        $result['team_avg'] = array_map(fn ($teamId) => $teamAverages[$teamId] ?? null, $teamIds);
         if ($live) {
             $fielding = $live['batting'] === 'away' ? 'home' : 'away';
             $result['live']['pitcher'] = $this->pitcher($game, $teamIds[$fielding], $live['inning'], $live['outs'], $result[$fielding]);

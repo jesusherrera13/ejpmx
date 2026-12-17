@@ -98,10 +98,14 @@ class PublicGameController extends Controller
 
         $records = $this->records($tournament);
 
-        // AVG de la temporada al día de cada partido
+        // AVG de la temporada de jugadores y equipos al día de cada partido
         $averages = $withLineups ? $games->groupBy(fn (Game $game) => $game->scheduled_at->toDateString())
-            ->map(fn (Collection $dayGames, string $day) => $this->lineups->seasonAverages($tournament->id, $day,
-                $dayGames->flatMap(fn (Game $game) => $game->battingLines->pluck('player_id')))) : collect();
+            ->map(fn (Collection $dayGames, string $day) => [
+                $this->lineups->seasonAverages($tournament->id, $day, 'player_id',
+                    $dayGames->flatMap(fn (Game $game) => $game->battingLines->pluck('player_id'))),
+                $this->lineups->seasonAverages($tournament->id, $day, 'team_id',
+                    $dayGames->flatMap(fn (Game $game) => [$game->away_team_id, $game->home_team_id])),
+            ]) : collect();
 
         return response()->json([
             'tournament' => ['id' => $tournament->id, 'name' => $tournament->name],
@@ -110,7 +114,7 @@ class PublicGameController extends Controller
             'prev_date' => $from === null ? $dates->last() : $dates->filter(fn ($date) => $date < $from)->last(),
             'next_date' => $to === null ? null : $dates->first(fn ($date) => $date > $to),
             'games' => $games->map(fn (Game $game) => $this->present($game, $records)
-                + ($withLineups ? ['lineups' => $this->lineups->present($game, $averages[$game->scheduled_at->toDateString()])] : []))->values(),
+                + ($withLineups ? ['lineups' => $this->lineups->present($game, ...$averages[$game->scheduled_at->toDateString()])] : []))->values(),
         ]);
     }
 

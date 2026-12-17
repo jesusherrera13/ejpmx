@@ -63,6 +63,8 @@ export interface GameLineups {
   } | null
   away: LineupPlayer[]
   home: LineupPlayer[]
+  // AVG del equipo en el torneo hasta el día del partido
+  team_avg: { away: number | null, home: number | null }
 }
 
 export interface PublicGame {

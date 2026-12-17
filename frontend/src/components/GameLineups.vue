@@ -86,6 +86,13 @@
               <td>{{ formatAvg(player.avg) }}</td>
             </tr>
           </tbody>
+          <tfoot>
+            <tr>
+              <td class="name" colspan="2">Equipo</td>
+              <td v-for="key in TOTALS" :key="key">{{ total(side, key) }}</td>
+              <td title="Promedio de bateo del equipo en la temporada">{{ formatAvg(lineups.team_avg?.[side] ?? null) }}</td>
+            </tr>
+          </tfoot>
         </table>
         <div v-else class="text-caption text-grey-darken-1">
           <div class="font-weight-bold">{{ game[side].name }}</div>
@@ -116,6 +123,10 @@ const turns = computed(() => {
     return player ? [{ key, label: TURN_LABELS[key], player }] : []
   })
 })
+
+// Totales del equipo en el partido
+const TOTALS = ['ab', 'r', 'h', 'rbi'] as const
+const total = (side: 'away' | 'home', key: typeof TOTALS[number]) => props.lineups[side].reduce((sum, player) => sum + player[key], 0)
 
 // .333, como se escribe en beisbol
 const formatAvg = (avg: number | null) => avg === null ? '—' : avg.toFixed(3).replace(/^0/, '')
@@ -197,6 +208,10 @@ const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2)
 }
 .lineup-table td {
   border-top: 1px solid #eee;
+}
+.lineup-table tfoot td {
+  border-top: 2px solid #cfd8dc;
+  font-weight: 700;
 }
 .lineup-table .order {
   color: #757575;

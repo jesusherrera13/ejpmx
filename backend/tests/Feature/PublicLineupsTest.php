@@ -189,7 +189,12 @@ class PublicLineupsTest extends TestCase
             DB::table('game_batting_lines')->insert(['game_id' => $game, 'team_id' => $this->teams['away'], 'player_id' => $ana, 'batting_order' => 1, 'ab' => 4, 'h' => $hits]);
         }
 
-        $this->assertSame([0.167, null, null], array_column($this->lineups()->json('games.0.lineups.away'), 'avg'));
+        // Turnos de un compañero en otro partido: solo cuentan para el equipo
+        DB::table('game_batting_lines')->insert(['game_id' => $this->game + 1, 'team_id' => $this->teams['away'], 'placeholder' => 'Otro', 'batting_order' => 2, 'ab' => 2, 'h' => 2]);
+
+        $lineups = $this->lineups()->json('games.0.lineups');
+        $this->assertSame([0.167, null, null], array_column($lineups['away'], 'avg'));
+        $this->assertSame(['away' => 0.375, 'home' => null], $lineups['team_avg']);
     }
 
     public function test_lanzador_al_que_enfrentan(): void
