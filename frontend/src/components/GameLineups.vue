@@ -25,12 +25,24 @@
             <div class="font-weight-bold text-truncate" :title="turn.player.name">{{ turn.player.name }}</div>
             <div class="text-xxs text-grey-darken-1">
               {{ turn.player.order }}º al bat<template v-if="turn.player.position"> · {{ turn.player.position }}</template>
-              · {{ turn.player.h }} de {{ turn.player.ab }}
+              · {{ turn.player.h }} de {{ turn.player.ab }} · AVG {{ formatAvg(turn.player.avg) }}
             </div>
           </div>
         </div>
       </div>
       <div v-if="!turns.length" class="text-caption text-grey-darken-1">Aún no se captura el lineup de este equipo.</div>
+
+      <div v-if="live.pitcher" class="pitcher d-flex align-center ga-2 mt-3 pt-3">
+        <v-avatar size="36" :color="teamColor(game[fielding])">
+          <v-img v-if="live.pitcher.photo_url" :src="live.pitcher.photo_url" :alt="live.pitcher.name" cover />
+          <span v-else class="avatar-text">{{ initials(live.pitcher.name) }}</span>
+        </v-avatar>
+        <div class="overflow-hidden">
+          <div class="turn-label">Lanzando</div>
+          <div class="font-weight-bold text-truncate" :title="live.pitcher.name">{{ live.pitcher.name }}</div>
+          <div class="text-xxs text-grey-darken-1 text-truncate">{{ game[fielding].name }}</div>
+        </div>
+      </div>
     </div>
 
     <div class="teams">
@@ -41,6 +53,7 @@
             <col style="width: 24px">
             <col>
             <col v-for="n in 4" :key="n" style="width: 32px">
+            <col style="width: 44px">
           </colgroup>
           <thead>
             <tr>
@@ -49,6 +62,7 @@
               <th title="Carreras">C</th>
               <th title="Hits">H</th>
               <th title="Carreras impulsadas">RBI</th>
+              <th title="Promedio de bateo en la temporada">AVG</th>
             </tr>
           </thead>
           <tbody>
@@ -69,6 +83,7 @@
               <td>{{ player.r }}</td>
               <td>{{ player.h }}</td>
               <td>{{ player.rbi }}</td>
+              <td>{{ formatAvg(player.avg) }}</td>
             </tr>
           </tbody>
         </table>
@@ -91,6 +106,7 @@ const sides = ['away', 'home'] as const
 const TURN_LABELS: Record<LineupTurn, string> = { at_bat: 'Al bat', on_deck: 'En espera', in_hole: 'Le sigue' }
 
 const live = computed(() => props.lineups.live)
+const fielding = computed(() => live.value?.batting === 'away' ? 'home' : 'away')
 
 const turns = computed(() => {
   const side = live.value?.batting
@@ -100,6 +116,9 @@ const turns = computed(() => {
     return player ? [{ key, label: TURN_LABELS[key], player }] : []
   })
 })
+
+// .333, como se escribe en beisbol
+const formatAvg = (avg: number | null) => avg === null ? '—' : avg.toFixed(3).replace(/^0/, '')
 
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0].toUpperCase()).join('')
 </script>
@@ -140,6 +159,11 @@ const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2)
 }
 .at-bat .turn-label {
   color: #1e56b8;
+}
+.pitcher {
+  border-top: 1px solid #e3e8f2;
+  padding-left: 10px;
+  font-size: 0.8125rem;
 }
 .avatar-text {
   color: #fff;
@@ -204,6 +228,11 @@ const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2)
   .teams,
   .turns {
     grid-template-columns: 1fr;
+  }
+  /* Deja espacio al nombre: el panel de arriba ya dice quiénes siguen */
+  .turn-on_deck .turn-chip,
+  .turn-in_hole .turn-chip {
+    display: none;
   }
 }
 </style>

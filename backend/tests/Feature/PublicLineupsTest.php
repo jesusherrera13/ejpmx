@@ -166,6 +166,62 @@ class PublicLineupsTest extends TestCase
         }
     }
 
+    private function player(string $name): int
+    {
+        return DB::table('players')->insertGetId([
+            'user_id' => DB::table('users')->value('id'), 'first_name' => $name, 'last_name' => 'Pérez',
+        ]);
+    }
+
+    public function test_avg_de_la_temporada_hasta_el_dia_del_partido(): void
+    {
+        [$ana, $beto] = [$this->player('Ana'), $this->player('Beto')];
+        $this->lineup('away', [
+            ['line' => ['player_id' => $ana, 'placeholder' => null, 'ab' => 2, 'h' => 0]],
+            ['line' => ['player_id' => $beto, 'placeholder' => null]],
+            [],
+        ]);
+        $base = collect((array) DB::table('games')->find($this->game))->except('id')->all();
+        $other = DB::table('tournaments')->insertGetId(['user_id' => DB::table('users')->value('id'), 'name' => 'Otra']);
+        // Cuenta el partido anterior; no el posterior ni el de otro torneo
+        foreach ([['2026-12-08 19:00:00', $this->tournament, 1], ['2026-12-20 19:00:00', $this->tournament, 4], ['2026-12-08 19:00:00', $other, 4]] as $i => [$at, $tournament, $hits]) {
+            $game = DB::table('games')->insertGetId(['scheduled_at' => $at, 'tournament_id' => $tournament, 'game_number' => $i + 2] + $base);
+            DB::table('game_batting_lines')->insert(['game_id' => $game, 'team_id' => $this->teams['away'], 'player_id' => $ana, 'batting_order' => 1, 'ab' => 4, 'h' => $hits]);
+        }
+
+        $this->assertSame([0.167, null, null], array_column($this->lineups()->json('games.0.lineups.away'), 'avg'));
+    }
+
+    public function test_lanzador_al_que_enfrentan(): void
+    {
+        $this->lineup('away', [['plays' => [[1, 'GO']]], ...array_fill(0, 8, [])]);
+        $this->lineup('home', [['line' => ['position' => 'P']], ...array_fill(0, 8, [])]);
+        $pitcher = fn () => $this->lineups()->json('games.0.lineups.live.pitcher.name');
+        $add = fn (string $side, int $order, array $line) => DB::table('game_pitching_lines')->insert($line + [
+            'game_id' => $this->game, 'team_id' => $this->teams[$side], 'pitching_order' => $order,
+        ]);
+
+        // Sin lanzadores capturados: el P del lineup
+        $this->assertSame('H1', $pitcher());
+
+        $add('away', 1, ['placeholder' => 'Del que batea']);
+        $add('home', 1, ['player_id' => $this->player('Abridor')]);
+        $add('home', 2, ['placeholder' => 'Relevista', 'entered_inning' => 1, 'entered_outs' => 2]);
+        $this->assertSame('Abridor Pérez', $pitcher());
+
+        // Con el segundo out ya entró el relevista
+        $second = DB::table('game_batting_lines')->where('team_id', $this->teams['away'])->where('batting_order', 2)->value('id');
+        DB::table('game_plate_appearances')->insert(['game_batting_line_id' => $second, 'inning' => 1, 'result' => 'GO']);
+        $this->assertSame('Relevista', $pitcher());
+    }
+
+    public function test_sin_lanzador_capturado_es_null(): void
+    {
+        $this->lineup('away', array_fill(0, 9, []));
+        $this->lineup('home', array_fill(0, 9, []));
+        $this->lineups()->assertJsonPath('games.0.lineups.live.inning', 1)->assertJsonPath('games.0.lineups.live.pitcher', null);
+    }
+
     public function test_sin_turno_si_el_local_no_necesita_batear_la_ultima(): void
     {
         DB::table('games')->where('id', $this->game)->update(['home_score' => 1, 'line_score' => json_encode(['away' => [0], 'home' => [null]])]);

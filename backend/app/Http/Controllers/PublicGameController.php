@@ -17,7 +17,8 @@ use Illuminate\Support\Facades\DB;
  *  - dates: días con partidos de un torneo (para la tira de fechas y el calendario)
  *  - games: partidos de un día (date=) o de una ventana de días con juego alrededor de una fecha
  *    (around=, before= días antes, after= días desde esa fecha), como el ticker de MLB/LMB.
- *    Con lineups=1 cada partido trae sus lineups y, si está en juego, quién está al bat (ver GameLineups)
+ *    Con lineups=1 cada partido trae sus lineups con el AVG de la temporada y, si está en juego,
+ *    quién está al bat y quién lanza (ver GameLineups)
  */
 class PublicGameController extends Controller
 {
@@ -90,12 +91,17 @@ class PublicGameController extends Controller
             ->whereBetween('scheduled_at', ["{$from} 00:00:00", "{$to} 23:59:59"])
             ->when($teamId, fn ($query) => $query->where(fn ($q) => $q->where('home_team_id', $teamId)->orWhere('away_team_id', $teamId)))
             ->with(['homeTeam:' . implode(',', self::TEAM_COLUMNS), 'awayTeam:' . implode(',', self::TEAM_COLUMNS)])
-            ->when($withLineups, fn ($query) => $query->with(['battingLines.player', 'battingLines.plateAppearances']))
+            ->when($withLineups, fn ($query) => $query->with(['battingLines.player', 'battingLines.plateAppearances', 'pitchingLines.player']))
             ->orderBy('scheduled_at')
             ->orderBy('game_number')
             ->get();
 
         $records = $this->records($tournament);
+
+        // AVG de la temporada al día de cada partido
+        $averages = $withLineups ? $games->groupBy(fn (Game $game) => $game->scheduled_at->toDateString())
+            ->map(fn (Collection $dayGames, string $day) => $this->lineups->seasonAverages($tournament->id, $day,
+                $dayGames->flatMap(fn (Game $game) => $game->battingLines->pluck('player_id')))) : collect();
 
         return response()->json([
             'tournament' => ['id' => $tournament->id, 'name' => $tournament->name],
@@ -104,7 +110,7 @@ class PublicGameController extends Controller
             'prev_date' => $from === null ? $dates->last() : $dates->filter(fn ($date) => $date < $from)->last(),
             'next_date' => $to === null ? null : $dates->first(fn ($date) => $date > $to),
             'games' => $games->map(fn (Game $game) => $this->present($game, $records)
-                + ($withLineups ? ['lineups' => $this->lineups->present($game)] : []))->values(),
+                + ($withLineups ? ['lineups' => $this->lineups->present($game, $averages[$game->scheduled_at->toDateString()])] : []))->values(),
         ]);
     }
 

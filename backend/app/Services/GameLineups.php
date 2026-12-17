@@ -4,12 +4,15 @@ namespace App\Services;
 
 use App\Models\Game;
 use App\Models\GameBattingLine;
+use App\Models\GamePitchingLine;
 use App\Models\GamePlateAppearance;
+use App\Models\Player;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Lineups de un partido para el portal y, si está en juego con scorecard, quién está al bat, quién está
- * en espera (on deck) y quién le sigue, como el Gameday de MLB.
+ * en espera (on deck), quién le sigue y a qué lanzador enfrentan, como el Gameday de MLB.
  *
  * El turno no se guarda: se deduce recorriendo las jugadas capturadas con las mismas reglas del scorecard de
  * la web (turnSequence en BoxscoreEditor.vue). Si cambia una, hay que cambiar la otra.
@@ -19,11 +22,33 @@ class GameLineups
     private const SIDES = ['away', 'home'];
 
     /**
-     * Espera cargadas battingLines.player y battingLines.plateAppearances.
+     * AVG de cada jugador en el torneo (H / AB de todos sus partidos) hasta un día, inclusive: [player_id => AVG].
+     * No trae a los que aún no tienen turnos oficiales.
      *
+     * @return array<int, float>
+     */
+    public function seasonAverages(int $tournamentId, string $date, Collection $playerIds): array
+    {
+        return DB::table('game_batting_lines')
+            ->join('games', 'games.id', '=', 'game_batting_lines.game_id')
+            ->where('games.tournament_id', $tournamentId)
+            ->where('games.scheduled_at', '<=', "{$date} 23:59:59")
+            ->whereIn('game_batting_lines.player_id', $playerIds->filter()->unique()->values())
+            ->groupBy('game_batting_lines.player_id')
+            ->selectRaw('game_batting_lines.player_id, SUM(game_batting_lines.h) as h, SUM(game_batting_lines.ab) as ab')
+            ->get()
+            ->filter(fn ($row) => $row->ab > 0)
+            ->mapWithKeys(fn ($row) => [(int) $row->player_id => round($row->h / $row->ab, 3)])
+            ->all();
+    }
+
+    /**
+     * Espera cargadas battingLines.player, battingLines.plateAppearances y pitchingLines.player.
+     *
+     * @param  array<int, float>  $averages  AVG de la temporada por jugador (ver seasonAverages)
      * @return array{live: ?array, away: array, home: array}
      */
-    public function present(Game $game): array
+    public function present(Game $game, array $averages): array
     {
         $teamIds = ['away' => $game->away_team_id, 'home' => $game->home_team_id];
         $slots = $sequences = [];
@@ -36,7 +61,11 @@ class GameLineups
         $result = ['live' => $live ? collect($live)->except('turns')->all() : null];
         foreach (self::SIDES as $side) {
             $turns = $live && $live['batting'] === $side ? $live['turns'] : [];
-            $result[$side] = $this->rows($slots[$side], $turns);
+            $result[$side] = $this->rows($slots[$side], $turns, $averages);
+        }
+        if ($live) {
+            $fielding = $live['batting'] === 'away' ? 'home' : 'away';
+            $result['live']['pitcher'] = $this->pitcher($game, $teamIds[$fielding], $live['inning'], $live['outs'], $result[$fielding]);
         }
 
         return $result;
@@ -90,6 +119,40 @@ class GameLineups
             'batting' => $batting,
             'turns' => $turns,
         ];
+    }
+
+    /**
+     * Quién lanza: el último relevista que ya entró (entrada y outs) o el abridor, como pitcherAt en
+     * BoxscoreEditor.vue. Sin lanzadores capturados, el del lineup con posición P. null si no se sabe.
+     *
+     * @return array{player_id: ?int, name: string, photo_url: ?string}|null
+     */
+    private function pitcher(Game $game, int $teamId, int $inning, int $outs, array $lineup): ?array
+    {
+        $lines = $game->pitchingLines->where('team_id', $teamId)->sortBy('pitching_order')->values();
+        if ($lines->isEmpty()) {
+            $line = collect($lineup)->last(fn ($row) => $row['position'] === 'P' && ! $row['replaced']);
+
+            return $line && $line['name'] !== '' ? collect($line)->only(['player_id', 'name', 'photo_url'])->all() : null;
+        }
+
+        /** @var GamePitchingLine $current */
+        $current = $lines->last(fn (GamePitchingLine $line, int $index) => $index === 0
+            || ($line->entered_inning && $line->entered_inning * 3 + (int) $line->entered_outs <= $inning * 3 + $outs));
+        $name = $this->playerName($current->player, $current->placeholder);
+
+        return $name === '' ? null : [
+            'player_id' => $current->player_id,
+            'name' => $name,
+            'photo_url' => $current->player?->photo_url,
+        ];
+    }
+
+    private function playerName(?Player $player, ?string $placeholder): string
+    {
+        return $player
+            ? trim(implode(' ', array_filter([$player->first_name, $player->last_name, $player->second_last_name])))
+            : (string) $placeholder;
     }
 
     /**
@@ -274,7 +337,7 @@ class GameLineups
     /**
      * Renglones del lineup para mostrar. No incluye a la banca (cambios que aún no entran).
      */
-    private function rows(array $slots, array $turns): array
+    private function rows(array $slots, array $turns, array $averages): array
     {
         $runners = collect($slots)->flatten(1)->flatMap(fn ($entry) => $entry['plays'])->pluck('runner')->filter()->all();
         $rows = [];
@@ -292,9 +355,7 @@ class GameLineups
                     // Ya salió: otro jugador ocupa su turno
                     'replaced' => $position < count($entered) - 1,
                     'player_id' => $line->player_id,
-                    'name' => $player
-                        ? trim(implode(' ', array_filter([$player->first_name, $player->last_name, $player->second_last_name])))
-                        : (string) $line->placeholder,
+                    'name' => $this->playerName($player, $line->placeholder),
                     'photo_url' => $player?->photo_url,
                     'position' => $line->position,
                     'ab' => (int) $line->ab,
@@ -303,6 +364,7 @@ class GameLineups
                     'rbi' => (int) $line->rbi,
                     'bb' => (int) $line->bb,
                     'so' => (int) $line->so,
+                    'avg' => $averages[$line->player_id] ?? null,
                     'turn' => $turns[$entry['row']] ?? null,
                 ];
             }

@@ -47,11 +47,20 @@ export interface LineupPlayer {
   rbi: number
   bb: number
   so: number
+  // AVG en el torneo hasta el día del partido; null sin turnos oficiales
+  avg: number | null
   turn: LineupTurn | null
 }
 
 export interface GameLineups {
-  live: { inning: number, half: 'top' | 'bottom', outs: number, batting: 'away' | 'home' } | null
+  live: {
+    inning: number
+    half: 'top' | 'bottom'
+    outs: number
+    batting: 'away' | 'home'
+    // Lanzador al que enfrentan; null si no está capturado
+    pitcher: { player_id: number | null, name: string, photo_url: string | null } | null
+  } | null
   away: LineupPlayer[]
   home: LineupPlayer[]
 }
