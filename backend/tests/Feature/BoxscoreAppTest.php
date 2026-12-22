@@ -197,6 +197,67 @@ class BoxscoreAppTest extends TestCase
         ], $override);
     }
 
+    public function test_termina_antes_de_las_9_entradas_y_se_reanuda(): void
+    {
+        $owner = $this->user();
+        $token = $this->login();
+        $game = $this->seedGame($owner->id);
+        // Aún hoy y empatado o no, sin marcarlo seguiría "En juego"
+        DB::table('games')->where('id', $game)->update(['scheduled_at' => now()->startOfDay()]);
+        $status = fn () => DB::table('games')->where('id', $game)->value('status');
+
+        // Sin "finished" (versiones anteriores de la app) el estado no cambia
+        $this->putJson("/api/boxscore/games/$game", $this->scorecardPayload($game), $this->auth($token))
+            ->assertOk()->assertJsonPath('data.finished', false)->assertJsonPath('data.innings', 9);
+        $this->assertSame('scheduled', $status());
+
+        $this->putJson("/api/boxscore/games/$game",
+            $this->scorecardPayload($game, ['innings' => 7, 'finished' => true]), $this->auth($token))
+            ->assertOk()
+            ->assertJsonPath('data.finished', true)
+            ->assertJsonPath('data.innings', 7)
+            ->assertJsonPath('data.status_name', 'Final')
+            ->assertJsonCount(7, 'data.line_score.home');
+        $this->assertSame('final', $status());
+
+        // Corregir algo ya terminado, sin mandar "finished", lo deja en Final
+        $this->putJson("/api/boxscore/games/$game", $this->scorecardPayload($game, ['innings' => 7]), $this->auth($token))->assertOk();
+        $this->assertSame('final', $status());
+
+        $this->putJson("/api/boxscore/games/$game", $this->scorecardPayload($game, ['finished' => false]), $this->auth($token))
+            ->assertOk()->assertJsonPath('data.finished', false)->assertJsonPath('data.innings', 9);
+        $this->assertSame('scheduled', $status());
+
+        // Reanudar solo quita el Final: los demás estados del organizador se respetan
+        DB::table('games')->where('id', $game)->update(['status' => 'suspended']);
+        $this->putJson("/api/boxscore/games/$game", $this->scorecardPayload($game, ['finished' => false]), $this->auth($token))->assertOk();
+        $this->assertSame('suspended', $status());
+
+        $this->putJson("/api/boxscore/games/$game", $this->scorecardPayload($game, ['finished' => 'quizá']), $this->auth($token))
+            ->assertStatus(422);
+    }
+
+    public function test_guarda_y_quita_extra_innings(): void
+    {
+        $owner = $this->user();
+        $token = $this->login();
+        $game = $this->seedGame($owner->id);
+        $payload = $this->scorecardPayload($game, ['innings' => 10]);
+        $payload['batting'][0]['plate_appearances'][] = ['inning' => 10, 'result' => 'HR', 'rbi' => 1, 'bases' => 4, 'scored' => true];
+
+        $this->putJson("/api/boxscore/games/$game", $payload, $this->auth($token))
+            ->assertOk()
+            ->assertJsonPath('data.innings', 10)
+            ->assertJsonPath('data.line_score.away.9', 1)
+            ->assertJsonPath('data.line_score.home.9', null);
+        $runs = DB::table('games')->where('id', $game)->value('away_score');
+
+        // Quitar la entrada borra sus jugadas y carreras
+        $this->putJson("/api/boxscore/games/$game", $this->scorecardPayload($game), $this->auth($token))
+            ->assertOk()->assertJsonPath('data.innings', 9)->assertJsonPath('data.away_runs', $runs - 1);
+        $this->assertSame(0, DB::table('game_plate_appearances')->where('inning', 10)->count());
+    }
+
     /**
      * La web se actualiza sola (cada 10 s) comparando el box score del servidor con el último que conoce; tras guardar,
      * lo que responde el PUT tiene que ser idéntico a volver a consultarlo para no recargar lo propio.

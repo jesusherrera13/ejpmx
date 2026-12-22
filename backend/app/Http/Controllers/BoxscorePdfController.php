@@ -97,7 +97,11 @@ class BoxscorePdfController extends Controller
         abort_if($game->battingLines->isEmpty(), 422, 'El partido aún no tiene lineup capturado.');
 
         // Entradas del scorecard: las del line score o, si no hay, la última con turnos
-        $innings = max(9, count($game->line_score['away'] ?? []), (int) $game->battingLines->flatMap->plateAppearances->max('inning'));
+        // (al menos 9, salvo que el partido se haya terminado antes)
+        $innings = max(count($game->line_score['away'] ?? []), (int) $game->battingLines->flatMap->plateAppearances->max('inning'));
+        if ($innings === 0 || $game->status !== 'final') {
+            $innings = max(9, $innings);
+        }
 
         $cards = collect($sides)->map(fn ($side) => $this->card($game, $side, $innings));
 
