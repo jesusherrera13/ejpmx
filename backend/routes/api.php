@@ -15,6 +15,7 @@ use App\Http\Controllers\AdvertisingController;
 use App\Http\Controllers\ContentTypeController;
 use App\Http\Controllers\TeamController;
 use App\Http\Controllers\PlayerController;
+use App\Http\Controllers\PlayerHistoryController;
 use App\Http\Controllers\FieldingPositionController;
 use App\Http\Controllers\TournamentController;
 use App\Http\Controllers\TournamentPlayerController;
@@ -101,6 +102,7 @@ Route::group(['middleware' => ['auth:sanctum']], function() {
     Route::delete('/players/{player}/photo', [PlayerController::class, 'deletePhoto'])->whereNumber('player');
     Route::post('/players/{player}/card-photo', [PlayerController::class, 'saveCardPhoto'])->whereNumber('player');
     Route::delete('/players/{player}/card-photo', [PlayerController::class, 'deleteCardPhoto'])->whereNumber('player');
+    Route::get('/players/{player}/history', [PlayerHistoryController::class, 'index'])->whereNumber('player');
     Route::apiResource('/players', PlayerController::class);
 
     // FIELDING POSITION (catálogo de posiciones del roster)

@@ -40,6 +40,12 @@ export const usePlayersStore = defineStore('players', {
       }
     },
 
+    // Torneos y equipos donde ha participado: [{ id, tournament, team, position, games, joined_at, left_at, is_current }]
+    async fetchHistory(id) {
+      const response = await axiosClient.get(`/players/${id}/history`)
+      return response.data
+    },
+
     async createPlayer(playerData) {
       this.loading = true
       try {
