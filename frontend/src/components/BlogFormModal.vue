@@ -46,6 +46,7 @@
         <v-form v-else ref="formRef" @submit.prevent="handleSubmit">
           <v-text-field
             v-model="formData.title"
+            clearable
             label="Título de la publicación"
             placeholder="Cinco interrogantes rumbo a la fecha límite de cambios"
             variant="outlined"
@@ -112,6 +113,7 @@
           <div v-if="isVideo" class="mb-4">
             <v-text-field
               v-model.lazy="formData.video_url"
+              clearable
               label="URL del video (YouTube, Vimeo, etc.)"
               placeholder="https://www.youtube.com/watch?v=..."
               variant="outlined"
@@ -329,7 +331,8 @@ const handleSubmit = async () => {
   if (!valid || contentError.value) return
 
   serverError.value = null
-  const payload = { ...formData.value }
+  // La X del campo deja null y el store omite los null: vacío para que sí se borre
+  const payload = { ...formData.value, video_url: formData.value.video_url ?? '' }
 
   emit('save', {
     data: payload,

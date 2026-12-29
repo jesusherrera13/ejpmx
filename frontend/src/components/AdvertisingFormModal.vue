@@ -37,6 +37,7 @@
         <v-form v-else ref="formRef" @submit.prevent="handleSubmit">
           <v-text-field
             v-model="formData.title"
+            clearable
             label="Título de la publicidad"
             variant="outlined"
             density="comfortable"
@@ -119,6 +120,7 @@
           <div v-if="isVideo" class="mb-2">
             <v-text-field
               v-model.lazy="formData.video_url"
+              clearable
               label="URL del video (YouTube, Vimeo, etc.)"
               placeholder="https://www.youtube.com/watch?v=..."
               variant="outlined"
@@ -163,6 +165,7 @@
 
           <v-text-field
             v-model="formData.link_url"
+            clearable
             label="Enlace al hacer clic (opcional)"
             placeholder="https://www.patrocinador.com/promocion"
             variant="outlined"

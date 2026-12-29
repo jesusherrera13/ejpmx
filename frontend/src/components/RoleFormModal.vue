@@ -21,6 +21,7 @@
               <v-col cols="12">
                 <v-text-field
                   v-model="formData.name"
+                  clearable
                   label="Nombre del Rol"
                   variant="outlined"
                   density="comfortable"

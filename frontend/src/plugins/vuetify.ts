@@ -13,6 +13,11 @@ import 'vuetify/styles'
 // Paleta tomada del logo de El Juego Perfecto MX.
 // Base gris/blanco; los oscuros (brand-dark / brand-surface) se usan en barras y avatares de equipo.
 export default createVuetify({
+  // La X de los campos "clearable" se ve siempre que haya texto, no solo al pasar el cursor
+  defaults: {
+    VTextField: { persistentClear: true },
+    VTextarea: { persistentClear: true },
+  },
   theme: {
     defaultTheme: 'ejp',
     themes: {

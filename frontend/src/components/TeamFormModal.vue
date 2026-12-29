@@ -22,6 +22,7 @@
               <v-col cols="12">
                 <v-text-field
                   v-model="formData.name"
+                  clearable
                   label="Nombre del Equipo"
                   variant="outlined"
                   density="comfortable"
@@ -36,6 +37,7 @@
               <v-col cols="12">
                 <v-text-field
                   v-model="formData.short_name"
+                  clearable
                   label="Nombre Corto (Ej: Atléticos)"
                   variant="outlined"
                   density="comfortable"
@@ -49,6 +51,7 @@
               <v-col cols="12">
                 <v-text-field
                   v-model="formData.abbreviation"
+                  clearable
                   label="Abreviación (Ej: OAK)"
                   variant="outlined"
                   density="comfortable"

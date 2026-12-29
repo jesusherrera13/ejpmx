@@ -667,7 +667,7 @@
                           {{ notation.group === 'Desatendido (U)' ? notation.value.slice(0, -1) : notation.value }}
                         </v-chip>
                       </template>
-                      <input v-model="panelPlay.notation" maxlength="20" placeholder="Otra..." class="notation-input" :autocomplete="NO_AUTOFILL" title="Anotación libre" />
+                      <NotationInput v-model="panelPlay.notation" placeholder="Otra..." :autocomplete="NO_AUTOFILL" title="Anotación libre" />
                     </div>
 
                     <!-- Doble play: qué corredor fue el otro out (se le cuenta antes que el del bateador) -->
@@ -840,7 +840,7 @@
                             {{ notation.group === 'Desatendido (U)' ? notation.value.slice(0, -1) : notation.value }}
                           </v-chip>
                         </template>
-                        <input v-model="panelPlay.dp_notation" maxlength="20" placeholder="Otra..." class="notation-input" :autocomplete="NO_AUTOFILL" title="Out del corredor en el doble play" />
+                        <NotationInput v-model="panelPlay.dp_notation" placeholder="Otra..." :autocomplete="NO_AUTOFILL" title="Out del corredor en el doble play" />
                       </div>
                     </template>
 
@@ -860,7 +860,7 @@
                           >
                             {{ notation.value }}
                           </v-chip>
-                          <input v-model="panelPlay.out_notation" maxlength="20" placeholder="1-3" class="notation-input" :autocomplete="NO_AUTOFILL" title="Secuencia del revire: 1-3, 1-6, 2-6, 1-6-4..." />
+                          <NotationInput v-model="panelPlay.out_notation" placeholder="1-3" :autocomplete="NO_AUTOFILL" title="Secuencia del revire: 1-3, 1-6, 2-6, 1-6-4..." />
                         </div>
                       </template>
                       <template v-else>
@@ -894,7 +894,7 @@
                           >
                             {{ notation.value }}
                           </v-chip>
-                          <input v-model="panelPlay.out_notation" maxlength="20" placeholder="Otra..." class="notation-input" :autocomplete="NO_AUTOFILL" title="Cómo lo pusieron out" />
+                          <NotationInput v-model="panelPlay.out_notation" placeholder="Otra..." :autocomplete="NO_AUTOFILL" title="Cómo lo pusieron out" />
                         </div>
                       </template>
 
@@ -1283,6 +1283,7 @@
 
 <script setup>
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
+import NotationInput from '@/components/NotationInput.vue'
 import { formatDate, formatTime } from '@/utils/dates'
 import { downloadFile } from '@/utils/download'
 import { getErrorMessage } from '@/utils/errors'
@@ -4054,22 +4055,6 @@ defineExpose({ isDirty, flushChange })
   align-items: center;
   gap: 4px;
   margin-right: 12px;
-}
-
-.notation-input {
-  width: 90px;
-  padding: 3px 6px;
-  border: 1px solid #d0d7de;
-  border-radius: 4px;
-  background: #ffffff;
-  color: #212121;
-  font: inherit;
-  font-size: 0.8125rem;
-}
-
-.notation-input:focus {
-  outline: 2px solid #1976d2;
-  outline-offset: -1px;
 }
 
 .totals-row.lob-row td {

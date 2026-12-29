@@ -15,10 +15,17 @@ export interface Sponsor {
   advertisings_count?: number
 }
 
+// Campos opcionales: al limpiarlos llegan como null y se mandan vacíos para borrarlos al editar
+const CLEARABLE_FIELDS = ['contact_name', 'email', 'phone', 'website', 'notes']
+
 // FormData para enviar el logo (archivo) junto con los demás campos
 const toFormData = (data: Record<string, unknown>) => {
   const form = new FormData()
   for (const [key, value] of Object.entries(data)) {
+    if (value === null && CLEARABLE_FIELDS.includes(key)) {
+      form.append(key, '')
+      continue
+    }
     if (value === undefined || value === null) continue
     if (key === 'logo' && !(value instanceof File)) continue
     if (typeof value === 'boolean') form.append(key, value ? '1' : '0')

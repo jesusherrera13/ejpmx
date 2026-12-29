@@ -22,6 +22,7 @@
               <v-col cols="12">
                 <v-text-field
                   v-model="formData.name"
+                  clearable
                   label="Nombre de Torneo"
                   variant="outlined"
                   density="comfortable"

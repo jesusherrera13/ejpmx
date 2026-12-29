@@ -50,6 +50,7 @@
             <v-col cols="12" sm="8">
               <v-text-field
                 v-model="formData.name"
+                clearable
                 label="Nombre del patrocinador"
                 variant="outlined"
                 density="comfortable"
@@ -58,6 +59,7 @@
               />
               <v-text-field
                 v-model="formData.contact_name"
+                clearable
                 label="Persona de contacto"
                 variant="outlined"
                 density="comfortable"
@@ -75,6 +77,7 @@
             <v-col cols="12" sm="6">
               <v-text-field
                 v-model="formData.email"
+                clearable
                 label="Correo"
                 type="email"
                 variant="outlined"
@@ -86,6 +89,7 @@
             <v-col cols="12" sm="6">
               <v-text-field
                 v-model="formData.phone"
+                clearable
                 label="Teléfono"
                 variant="outlined"
                 density="comfortable"
@@ -96,6 +100,7 @@
             <v-col cols="12">
               <v-text-field
                 v-model="formData.website"
+                clearable
                 label="Sitio web"
                 placeholder="https://www.ejemplo.com"
                 variant="outlined"
@@ -107,6 +112,7 @@
             <v-col cols="12">
               <v-textarea
                 v-model="formData.notes"
+                clearable
                 label="Notas"
                 variant="outlined"
                 density="comfortable"

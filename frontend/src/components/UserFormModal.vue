@@ -22,6 +22,7 @@
               <v-col cols="12">
                 <v-text-field
                   v-model="formData.name"
+                  clearable
                   label="Nombre"
                   variant="outlined"
                   density="comfortable"
@@ -34,6 +35,7 @@
               <v-col cols="12">
                 <v-text-field
                   v-model="formData.email"
+                  clearable
                   label="Correo Electrónico"
                   type="email"
                   variant="outlined"
@@ -67,6 +69,7 @@
               <v-col cols="12">
                 <v-text-field
                   v-model="formData.password"
+                  clearable
                   :label="isEditing ? 'Nueva Contraseña (Opcional)' : 'Contraseña'"
                   type="password"
                   variant="outlined"

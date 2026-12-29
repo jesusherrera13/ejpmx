@@ -29,6 +29,7 @@
           <v-text-field
             id="login-email"
             v-model="email"
+            clearable
             variant="outlined"
             color="black"
             class="mb-4 text-field-custom"
@@ -42,6 +43,7 @@
           <v-text-field
             id="login-password"
             v-model="password"
+            clearable
             variant="outlined"
             color="black"
             class="mb-4 text-field-custom"

@@ -73,6 +73,7 @@
               <v-col cols="12" sm="12">
                 <v-text-field
                   v-model="formData.first_name"
+                  clearable
                   label="Nombre(s)"
                   variant="outlined"
                   density="comfortable"
@@ -86,6 +87,7 @@
               <v-col cols="12" sm="12">
                 <v-text-field
                   v-model="formData.last_name"
+                  clearable
                   label="Primer Apellido"
                   variant="outlined"
                   density="comfortable"
@@ -99,6 +101,7 @@
               <v-col cols="12" sm="12">
                 <v-text-field
                   v-model="formData.second_last_name"
+                  clearable
                   label="Segundo Apellido (Opcional)"
                   variant="outlined"
                   density="comfortable"
@@ -123,6 +126,7 @@
               <v-col cols="12">
                 <v-text-field
                   v-model="formData.curp"
+                  clearable
                   label="CURP"
                   variant="outlined"
                   density="comfortable"
