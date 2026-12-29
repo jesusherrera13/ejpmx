@@ -51,6 +51,7 @@
             variant="outlined"
             density="compact"
             hide-details
+            clearable
             class="bg-white text-field-search"
           />
           <!-- Posiciones y Estadísticas: descarga de la tabla a la fecha -->
@@ -204,7 +205,9 @@
               </v-chip>
             </template>
             <template v-slot:item.actions="{ item }">
-              <RowActionsMenu :can-delete="canDelete" @edit="openEditModal(item)" @delete="askDelete(item)" />
+              <RowActionsMenu :can-delete="canDelete" @edit="openEditModal(item)" @delete="askDelete(item)">
+                <v-list-item prepend-icon="mdi-history" title="Historial" @click="openPlayerHistory(item)" />
+              </RowActionsMenu>
             </template>
           </v-data-table>
 
@@ -542,6 +545,13 @@
       @save="handleSavePlayer"
     />
 
+    <!-- Historial del Jugador (torneos y equipos) -->
+    <PlayerHistoryModal
+      v-if="showPlayerHistory"
+      v-model="showPlayerHistory"
+      :player="historyPlayer"
+    />
+
     <!-- Confirmación de Eliminación -->
     <v-dialog v-model="showDeleteDialog" max-width="420px" persistent>
       <v-card class="rounded-xl pa-2" theme="ejp">
@@ -651,6 +661,7 @@ import RowActionsMenu from '@/components/RowActionsMenu.vue'
 import { useNotificationsStore } from '@/stores/notifications'
 import { getErrorMessage } from '@/utils/errors'
 import PlayerFormModal from '@/components/PlayerFormModal.vue'
+import PlayerHistoryModal from '@/components/PlayerHistoryModal.vue'
 import TournamentFormModal from '@/components/TournamentFormModal.vue'
 import BlogFormModal from '@/components/BlogFormModal.vue' // Importar componente BlogFormModal
 
@@ -1223,6 +1234,14 @@ const deleteConfigs = {
   blog: { store: blogStore, label: item => item.title, count: () => blogStore.posts.length },
   patrocinadores: { store: sponsorsStore, label: item => item.name, count: () => sponsorsStore.sponsors.length },
   publicidad: { store: advertisingStore, label: item => item.title, count: () => advertisingStore.ads.length }
+}
+
+const showPlayerHistory = ref(false)
+const historyPlayer = ref(null)
+
+const openPlayerHistory = (player) => {
+  historyPlayer.value = player
+  showPlayerHistory.value = true
 }
 
 const canDelete = computed(() => !!deleteConfigs[activeTab.value])

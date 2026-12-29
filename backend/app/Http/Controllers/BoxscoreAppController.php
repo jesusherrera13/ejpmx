@@ -209,6 +209,10 @@ class BoxscoreAppController extends Controller
         return response()->json([
             'data' => $this->gameData($game) + [
                 'line_score' => $game->line_score,
+                // Entradas del scorecard guardado: más de 9 con extra innings, menos si se terminó antes
+                'innings' => $game->boxscore_mode === 'scorecard' ? (count($game->line_score['away'] ?? []) ?: null) : null,
+                // Marcado como Final (no el que se deduce de la fecha): la app lo abre como terminado
+                'finished' => $game->status === 'final',
                 'away' => $side($game->awayTeam),
                 'home' => $side($game->homeTeam),
             ],
@@ -221,14 +225,29 @@ class BoxscoreAppController extends Controller
      * modo "scorecard"): roster, jugadores repetidos, estadísticas, R, H y carreras por entrada.
      * El lineup del partido se reemplaza completo. Los lanzadores se reemplazan solo si llega "pitching"
      * (las versiones de la app sin lanzadores no lo mandan y se conservan los capturados en la web).
+     *
+     * "innings" son las entradas del partido: 9, más si hay extra innings o menos si se terminó antes.
+     * "finished" (botón Terminar de la app) es opcional: true marca el partido como Final aunque no llegue
+     * a 9 entradas; false lo reabre si estaba en Final. Sin él, el estado no cambia.
      */
     public function save(Request $request, Game $game): JsonResponse
     {
         $tournament = $game->tournament;
         $this->ensureOwner($tournament);
 
+        $finished = $request->validate(['finished' => 'sometimes|boolean'])['finished'] ?? null;
         $request->merge(['mode' => 'scorecard']);
-        app(BoxscoreController::class)->update($request, $tournament, $game);
+
+        DB::transaction(function () use ($request, $tournament, $game, $finished) {
+            app(BoxscoreController::class)->update($request, $tournament, $game);
+
+            if ($finished !== null && (bool) $finished) {
+                $game->update(['status' => 'final']);
+            } elseif ($finished !== null && $game->status === 'final') {
+                // Reanudado: el estado vuelve a deducirse del marcador y la fecha
+                $game->update(['status' => 'scheduled']);
+            }
+        });
 
         return $this->game($game->fresh());
     }
