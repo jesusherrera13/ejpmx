@@ -100,12 +100,15 @@
         </div>
       </div>
     </div>
+
+    <GameHighlights :game="game" :lineups="lineups" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { teamColor, type GameLineups, type LineupTurn, type PublicGame } from '@/stores/publicGames'
+import GameHighlights from '@/components/GameHighlights.vue'
+import { initials, teamColor, type GameLineups, type LineupTurn, type PublicGame } from '@/stores/publicGames'
 
 const props = defineProps<{ game: PublicGame, lineups: GameLineups }>()
 
@@ -130,8 +133,6 @@ const total = (side: 'away' | 'home', key: typeof TOTALS[number]) => props.lineu
 
 // .333, como se escribe en beisbol
 const formatAvg = (avg: number | null) => avg === null ? '—' : avg.toFixed(3).replace(/^0/, '')
-
-const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0].toUpperCase()).join('')
 </script>
 
 <style scoped>

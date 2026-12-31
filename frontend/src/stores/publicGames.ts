@@ -44,12 +44,46 @@ export interface LineupPlayer {
   ab: number
   r: number
   h: number
+  doubles: number
+  triples: number
+  hr: number
   rbi: number
   bb: number
   so: number
+  sb: number
   // AVG en el torneo hasta el día del partido; null sin turnos oficiales
   avg: number | null
   turn: LineupTurn | null
+}
+
+// Turno en que entraron carreras
+export interface ScoringPlay {
+  batter: string
+  result: string
+  notation: string | null
+  rbi: number
+  // Corredores que anotaron en la jugada (sin el bateador del jonrón); null si no se puede saber
+  scorers: string[] | null
+}
+
+export interface ScoringHalf {
+  inning: number
+  half: 'top' | 'bottom'
+  // Marcador al terminar la media entrada
+  away: number
+  home: number
+  plays: ScoringPlay[]
+  // Carreras sin impulsada; names va vacío si no se sabe quiénes fueron
+  unbatted: { runs: number, names: string[] }
+}
+
+export interface PitchingRow {
+  name: string
+  outs: number
+  h: number
+  r: number
+  bb: number
+  so: number
 }
 
 export interface GameLineups {
@@ -65,6 +99,8 @@ export interface GameLineups {
   home: LineupPlayer[]
   // AVG del equipo en el torneo hasta el día del partido
   team_avg: { away: number | null, home: number | null }
+  scoring?: ScoringHalf[]
+  pitching?: { away: PitchingRow[], home: PitchingRow[] }
 }
 
 export interface PublicGame {
@@ -343,6 +379,10 @@ export function formatPct (pct: number | null): string {
 
 export function formatGb (gb: number): string {
   return gb === 0 ? '-' : gb.toFixed(1)
+}
+
+export function initials (name: string): string {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0].toUpperCase()).join('')
 }
 
 export function teamInitials (team: Partial<PublicTeam>): string {

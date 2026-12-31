@@ -234,4 +234,69 @@ class PublicLineupsTest extends TestCase
         $this->lineup('home', array_fill(0, 9, []));
         $this->lineups()->assertJsonPath('games.0.lineups.live', null);
     }
+
+    public function test_jugadas_de_anotacion_con_quien_impulso_y_quien_anoto(): void
+    {
+        $scored = ['bases' => 4, 'scored' => 1];
+        $this->lineup('away', [
+            ['plays' => [[1, 'BB', $scored]]],
+            ['plays' => [[1, '1B', $scored]]],
+            ['plays' => [[1, '2B', ['rbi' => 1, 'notation' => 'F8'] + $scored]]],
+            ['plays' => [[1, 'HR', ['rbi' => 3] + $scored]]],
+            [],
+        ]);
+        $this->lineup('home', array_fill(0, 5, []));
+
+        $scoring = $this->lineups()->json('games.0.lineups.scoring');
+        $this->assertCount(1, $scoring);
+        $this->assertSame([1, 'top', 4, 0], [$scoring[0]['inning'], $scoring[0]['half'], $scoring[0]['away'], $scoring[0]['home']]);
+        $this->assertSame([
+            ['batter' => 'A3', 'result' => '2B', 'notation' => 'F8', 'rbi' => 1, 'scorers' => ['A1']],
+            ['batter' => 'A4', 'result' => 'HR', 'notation' => null, 'rbi' => 3, 'scorers' => ['A2', 'A3']],
+        ], $scoring[0]['plays']);
+        $this->assertSame(['runs' => 0, 'names' => []], $scoring[0]['unbatted']);
+    }
+
+    public function test_robo_de_home_y_corredor_emergente_en_las_jugadas_de_anotacion(): void
+    {
+        $this->lineup('away', [
+            ['plays' => [[1, '3B', ['bases' => 4, 'scored' => 1, 'stolen_bases' => '4']]]],
+            ['plays' => [[1, '1B', ['bases' => 4, 'scored' => 1, 'runner_order' => 3, 'runner_base' => 1]]]],
+            ['line' => ['is_substitute' => 1, 'entered_inning' => 1, 'position' => 'PR']],
+            ['plays' => [[1, '2B', ['bases' => 2, 'rbi' => 1]]]],
+            [],
+        ]);
+
+        $half = $this->lineups()->json('games.0.lineups.scoring.0');
+        $this->assertSame(['A3'], $half['plays'][0]['scorers']);
+        $this->assertSame(['runs' => 1, 'names' => ['A1']], $half['unbatted']);
+    }
+
+    public function test_no_adivina_quien_anoto_si_hubo_carreras_sin_impulsada(): void
+    {
+        // Anotaron A1 y A2 con una sola impulsada: no se sabe cuál entró con el hit de A3
+        $this->lineup('away', [
+            ['plays' => [[1, 'BB', ['bases' => 4, 'scored' => 1]]]],
+            ['plays' => [[1, 'BB', ['bases' => 4, 'scored' => 1]]]],
+            ['plays' => [[1, '1B', ['bases' => 1, 'rbi' => 1]]]],
+            [],
+        ]);
+
+        $half = $this->lineups()->json('games.0.lineups.scoring.0');
+        $this->assertNull($half['plays'][0]['scorers']);
+        $this->assertSame(['runs' => 1, 'names' => []], $half['unbatted']);
+        $this->assertSame(2, $half['away']);
+    }
+
+    public function test_sin_carreras_no_hay_jugadas_y_los_lanzadores_traen_su_linea(): void
+    {
+        $this->lineup('away', $this->outs(1));
+        foreach ([['Abridor', 1, 7, 4], ['Sin entrar', 2, 0, 0]] as [$name, $order, $outs, $so]) {
+            DB::table('game_pitching_lines')->insert(['game_id' => $this->game, 'team_id' => $this->teams['home'],
+                'placeholder' => $name, 'pitching_order' => $order, 'outs' => $outs, 'so' => $so]);
+        }
+        $this->lineups()->assertJsonPath('games.0.lineups.scoring', [])
+            ->assertJsonPath('games.0.lineups.pitching.away', [])
+            ->assertJsonPath('games.0.lineups.pitching.home', [['name' => 'Abridor', 'outs' => 7, 'h' => 0, 'r' => 0, 'bb' => 0, 'so' => 4]]);
+    }
 }

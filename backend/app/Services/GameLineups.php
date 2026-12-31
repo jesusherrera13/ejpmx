@@ -48,7 +48,7 @@ class GameLineups
      *
      * @param  array<int, float>  $averages  AVG de la temporada por jugador (ver seasonAverages)
      * @param  array<int, float>  $teamAverages  AVG de la temporada por equipo
-     * @return array{live: ?array, away: array, home: array, team_avg: array{away: ?float, home: ?float}}
+     * @return array{live: ?array, away: array, home: array, team_avg: array{away: ?float, home: ?float}, scoring: array, pitching: array{away: array, home: array}}
      */
     public function present(Game $game, array $averages, array $teamAverages): array
     {
@@ -66,6 +66,8 @@ class GameLineups
             $result[$side] = $this->rows($slots[$side], $turns, $averages);
         }
         $result['team_avg'] = array_map(fn ($teamId) => $teamAverages[$teamId] ?? null, $teamIds);
+        $result['scoring'] = $game->boxscore_mode === 'scorecard' ? $this->scoring($slots, $sequences) : [];
+        $result['pitching'] = array_map(fn ($teamId) => $this->pitchingRows($game, $teamId), $teamIds);
         if ($live) {
             $fielding = $live['batting'] === 'away' ? 'home' : 'away';
             $result['live']['pitcher'] = $this->pitcher($game, $teamIds[$fielding], $live['inning'], $live['outs'], $result[$fielding]);
@@ -151,6 +153,111 @@ class GameLineups
         ];
     }
 
+    /**
+     * Lo que lleva cada lanzador que ya trabajó en el partido.
+     */
+    private function pitchingRows(Game $game, int $teamId): array
+    {
+        return $game->pitchingLines->where('team_id', $teamId)->sortBy('pitching_order')
+            ->filter(fn (GamePitchingLine $line) => $line->outs > 0 || $line->h > 0 || $line->bb > 0 || $line->hbp > 0 || $line->r > 0)
+            ->map(fn (GamePitchingLine $line) => [
+                'name' => $this->playerName($line->player, $line->placeholder),
+                'outs' => (int) $line->outs,
+                'h' => (int) $line->h,
+                'r' => (int) $line->r,
+                'bb' => (int) $line->bb,
+                'so' => (int) $line->so,
+            ])->values()->all();
+    }
+
+    /**
+     * Jugadas en que entraron carreras, por media entrada y en el orden del partido, con el marcador al terminarla.
+     *
+     * @return array<int, array{inning: int, half: 'top'|'bottom', away: int, home: int, plays: array, unbatted: array{runs: int, names: string[]}}>
+     */
+    private function scoring(array $slots, array $sequences): array
+    {
+        $names = $turns = [];
+        foreach (self::SIDES as $side) {
+            $entries = collect($slots[$side])->flatten(1);
+            $names[$side] = $entries->mapWithKeys(fn ($entry) => [
+                $entry['row'] => $this->playerName($entry['line']->player, $entry['line']->placeholder),
+            ])->all();
+            // Las jugadas que no cuadran con el orden al bat van al final de su entrada
+            $used = $sequences[$side]['used'];
+            $rest = $entries->flatMap(fn ($entry) => $entry['plays'])->reject(fn ($play) => isset($used[$play['key']]));
+            $turns[$side] = collect($sequences[$side]['turns'])->concat($rest)->groupBy('inning');
+        }
+
+        $score = ['away' => 0, 'home' => 0];
+        $halves = [];
+        $last = max($sequences['away']['last'], $sequences['home']['last']);
+        for ($inning = 1; $inning <= $last; $inning++) {
+            foreach (self::SIDES as $side) {
+                $plays = $turns[$side]->get($inning, collect())->values();
+                $runs = $plays->where('scored', true)->count();
+                if ($runs === 0 && $plays->sum('rbi') === 0) {
+                    continue;
+                }
+                $score[$side] += $runs;
+                $halves[] = ['inning' => $inning, 'half' => $side === 'away' ? 'top' : 'bottom']
+                    + $score + $this->scoringPlays($plays, $names[$side]);
+            }
+        }
+
+        return $halves;
+    }
+
+    /**
+     * Quién impulsó y quién anotó en cada turno de la entrada. El scorecard guarda quién anotó, pero no en el turno
+     * de quién: se deduce porque los corredores anotan en el orden en que se embasaron. Si hubo carreras sin impulsada
+     * (wild pitch, error...) y no se puede saber cuáles son, los nombres se omiten (scorers null) en lugar de adivinar.
+     */
+    private function scoringPlays(Collection $plays, array $names): array
+    {
+        // Quien anotó: el corredor emergente, si lo hubo
+        $name = fn (array $play) => $names[$play['runner'] ?: $play['row']] ?? '';
+        // El robo de home no es carrera impulsada
+        $pending = $plays->filter(fn ($play) => $play['scored'] && ! $play['stole_home']);
+        $balanced = $pending->count() === $plays->sum('rbi');
+        $unbatted = $plays->where('scored', true)->count() - $plays->sum('rbi');
+
+        $result = [];
+        foreach ($plays as $index => $play) {
+            if ($play['rbi'] === 0) {
+                continue;
+            }
+            // En el jonrón el bateador anota con su propia impulsada
+            $homer = $play['result'] === 'HR';
+            $expected = $play['rbi'] - ($homer ? 1 : 0);
+            $onBase = $pending->filter(fn ($runner, $i) => $i < $index);
+            $scorers = null;
+            if ($onBase->count() === $expected || ($balanced && $onBase->count() > $expected)) {
+                $scored = $onBase->take($expected);
+                $scorers = $scored->map($name)->values()->all();
+                $pending = $pending->except($scored->keys()->all());
+            }
+            if ($homer) {
+                $pending = $pending->except([$index]);
+            }
+            $result[] = [
+                'batter' => $names[$play['row']] ?? '',
+                'result' => $play['result'],
+                'notation' => $play['notation'],
+                'rbi' => $play['rbi'],
+                'scorers' => $scorers,
+            ];
+        }
+
+        // Las que quedan sin asignar son las que entraron sin impulsada, si cuadran
+        $left = $pending->concat($plays->filter(fn ($play) => $play['scored'] && $play['stole_home']));
+
+        return ['plays' => $result, 'unbatted' => [
+            'runs' => max($unbatted, 0),
+            'names' => $unbatted > 0 && $left->count() === $unbatted ? $left->map($name)->values()->all() : [],
+        ]];
+    }
+
     private function playerName(?Player $player, ?string $placeholder): string
     {
         return $player
@@ -185,6 +292,10 @@ class GameLineups
                         'out_during' => (int) $play->out_during_order,
                         'dp_runner' => (int) $play->dp_runner_order,
                         'runner' => (int) $play->runner_order,
+                        'notation' => $play->notation,
+                        'rbi' => (int) $play->rbi,
+                        'scored' => (bool) $play->scored,
+                        'stole_home' => in_array(4, GamePlateAppearance::parseSteals($play->stolen_bases), true),
                     ])->all(),
             ];
             if ($entry['sub']) {
@@ -224,7 +335,7 @@ class GameLineups
      * Recorre las jugadas en el orden al bat: con tres outs pasa a la siguiente entrada con el bateador que sigue.
      * Devuelve el próximo turno (entrada, outs y posición en el orden) y la última entrada con jugadas.
      *
-     * @return array{inning: int, outs: int, slot: int, used: array<string, true>, last: int}
+     * @return array{inning: int, outs: int, slot: int, used: array<string, true>, turns: array<int, array>, last: int}
      */
     private function sequence(array $slots): array
     {
@@ -300,7 +411,7 @@ class GameLineups
             }
         }
 
-        return ['inning' => $inning, 'outs' => $outs, 'slot' => $slot, 'used' => $used, 'last' => (int) $plays->max('inning')];
+        return ['inning' => $inning, 'outs' => $outs, 'slot' => $slot, 'used' => $used, 'turns' => $turns, 'last' => (int) $plays->max('inning')];
     }
 
     private function nextPlay(array $entry, int $inning, array $used): ?array
@@ -364,9 +475,13 @@ class GameLineups
                     'ab' => (int) $line->ab,
                     'r' => (int) $line->r,
                     'h' => (int) $line->h,
+                    'doubles' => (int) $line->doubles,
+                    'triples' => (int) $line->triples,
+                    'hr' => (int) $line->hr,
                     'rbi' => (int) $line->rbi,
                     'bb' => (int) $line->bb,
                     'so' => (int) $line->so,
+                    'sb' => (int) $line->sb,
                     'avg' => $averages[$line->player_id] ?? null,
                     'turn' => $turns[$entry['row']] ?? null,
                 ];

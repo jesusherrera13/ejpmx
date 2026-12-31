@@ -205,7 +205,7 @@
                         :aria-expanded="lineupsOpen(game)"
                         @click="toggleLineups(game)"
                       >
-                        {{ lineupsOpen(game) ? 'Ocultar lineups' : 'Ver lineups' }}
+                        {{ lineupsOpen(game) ? 'Ocultar lineups y jugadas' : 'Ver lineups y jugadas' }}
                       </v-btn>
                     </div>
                     <GameLineups v-if="lineupsOpen(game)" :game="game" :lineups="game.lineups!" />
