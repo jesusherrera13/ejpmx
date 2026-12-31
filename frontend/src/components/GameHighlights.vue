@@ -132,7 +132,7 @@ const teamNotes = (side: 'away' | 'home') => {
     text: props.lineups[side]
       .filter(player => player[key] > 0)
       .sort((a, b) => b[key] - a[key])
-      .map(player => player[key] > 1 ? `${player.name} ${player[key]}` : player.name)
+      .map(player => player[key] > 1 ? `${player.name} (${player[key]})` : player.name)
       .join(', '),
   }))
   // 11 outs = 3.2 entradas
