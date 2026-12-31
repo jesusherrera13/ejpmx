@@ -9,6 +9,7 @@ use App\Http\Controllers\BlogController;
 use App\Http\Controllers\PublicBlogController;
 use App\Http\Controllers\PublicAdvertisingController;
 use App\Http\Controllers\PublicGameController;
+use App\Http\Controllers\PublicPlayerController;
 use App\Http\Controllers\PublicStatsController;
 use App\Http\Controllers\SponsorController;
 use App\Http\Controllers\AdvertisingController;
@@ -70,6 +71,8 @@ Route::get('/public/tournaments/{tournament}/dates', [PublicGameController::clas
 Route::get('/public/tournaments/{tournament}/games', [PublicGameController::class, 'games']);
 Route::get('/public/tournaments/{tournament}/standings', [PublicStatsController::class, 'standings']);
 Route::get('/public/standings/featured', [PublicStatsController::class, 'featuredStandings']);
+Route::get('/public/players', [PublicPlayerController::class, 'index']);
+Route::get('/public/players/{player}', [PublicPlayerController::class, 'show'])->whereNumber('player');
 Route::get('/public/leaders', [PublicStatsController::class, 'leaders']);
 Route::get('/public/tournaments/{tournament}/stats/batting', [PublicStatsController::class, 'battingStats']);
 

@@ -9,6 +9,8 @@ import BlogPostView from '@/views/BlogPostView.vue'
 import ResultsView from '@/views/ResultsView.vue'
 import StandingsView from '@/views/StandingsView.vue'
 import StatsView from '@/views/StatsView.vue'
+import PlayersView from '@/views/PlayersView.vue'
+import PlayerProfileView from '@/views/PlayerProfileView.vue'
 
 const routes = [
   {
@@ -39,6 +41,19 @@ const routes = [
     path: '/estadisticas',
     name: 'Stats',
     component: StatsView
+  },
+  {
+    // Listado público de los jugadores dados de alta
+    path: '/jugadores',
+    name: 'Players',
+    component: PlayersView
+  },
+  {
+    // Perfil: carrera por temporada y equipo, y últimos partidos
+    path: '/jugadores/:id(\\d+)/:slug?',
+    name: 'PlayerProfile',
+    component: PlayerProfileView,
+    props: true
   },
   {
     path: '/login',

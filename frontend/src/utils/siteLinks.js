@@ -5,5 +5,5 @@ export const mainLinks = [
   { title: 'POSICIONES', to: { name: 'Standings' } },
   { title: 'CALENDARIO', to: { name: 'Results' } },
   { title: 'ESTADÍSTICAS', to: { name: 'Stats' } },
-  { title: 'JUGADORES' },
+  { title: 'JUGADORES', to: { name: 'Players' } },
 ]

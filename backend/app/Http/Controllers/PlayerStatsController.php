@@ -6,6 +6,7 @@ use App\Http\Controllers\Concerns\ExportsTables;
 use App\Models\Tournament;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -94,42 +95,51 @@ class PlayerStatsController extends Controller
         // Un renglón por jugador y equipo
         $rows = $lines->groupBy(fn ($line) => "{$line->player_id}-{$line->team_id}")->map(function ($playerLines) {
             $first = $playerLines->first();
-            $stats = [];
-            foreach (self::SUMS as $column) {
-                $stats[$column] = (int) $playerLines->sum($column);
-            }
-
             // Posición más frecuente, sin contar emergentes si jugó a la defensiva
             $positions = $playerLines->pluck('position')->filter()->countBy()->sortDesc();
             $position = $positions->keys()->first(fn ($position) => ! in_array($position, ['PH', 'PR'], true)) ?? $positions->keys()->first();
-
-            $singles = $stats['h'] - $stats['doubles'] - $stats['triples'] - $stats['hr'];
-            $totalBases = $singles + 2 * $stats['doubles'] + 3 * $stats['triples'] + 4 * $stats['hr'];
-            $obpBase = $stats['ab'] + $stats['bb'] + $stats['hbp'] + $stats['sf'];
-
-            $avg = $stats['ab'] ? $stats['h'] / $stats['ab'] : null;
-            $obp = $obpBase ? ($stats['h'] + $stats['bb'] + $stats['hbp']) / $obpBase : null;
-            $slg = $stats['ab'] ? $totalBases / $stats['ab'] : null;
 
             return [
                 'player_id' => $first->player_id,
                 'name' => collect([$first->first_name, $first->last_name, $first->second_last_name])->filter()->implode(' '),
                 'position' => $position,
                 'team' => ['id' => $first->team_id, 'name' => $first->team_name, 'short_name' => $first->team_short_name, 'abbreviation' => $first->team_abbreviation],
-                'g' => $playerLines->pluck('game_id')->unique()->count(),
-            ] + $stats + [
-                'tb' => $totalBases,
-                'avg' => $avg === null ? null : round($avg, 3),
-                'obp' => $obp === null ? null : round($obp, 3),
-                'slg' => $slg === null ? null : round($slg, 3),
-                'ops' => $obp === null && $slg === null ? null : round(($obp ?? 0) + ($slg ?? 0), 3),
-            ];
+            ] + $this->batting($playerLines);
         })->sortBy('name')->values();
 
         return [
             'date' => $date,
             'games' => $lines->pluck('game_id')->unique()->count(),
             'players' => $rows,
+        ];
+    }
+
+    /**
+     * Bateo acumulado de una lista de renglones de box score: juegos, sumas y promedios.
+     */
+    public function batting(Collection $lines): array
+    {
+        $stats = [];
+        foreach (self::SUMS as $column) {
+            $stats[$column] = (int) $lines->sum($column);
+        }
+
+        $singles = $stats['h'] - $stats['doubles'] - $stats['triples'] - $stats['hr'];
+        $totalBases = $singles + 2 * $stats['doubles'] + 3 * $stats['triples'] + 4 * $stats['hr'];
+        $obpBase = $stats['ab'] + $stats['bb'] + $stats['hbp'] + $stats['sf'];
+
+        $avg = $stats['ab'] ? $stats['h'] / $stats['ab'] : null;
+        $obp = $obpBase ? ($stats['h'] + $stats['bb'] + $stats['hbp']) / $obpBase : null;
+        $slg = $stats['ab'] ? $totalBases / $stats['ab'] : null;
+
+        return [
+            'g' => $lines->pluck('game_id')->unique()->count(),
+        ] + $stats + [
+            'tb' => $totalBases,
+            'avg' => $avg === null ? null : round($avg, 3),
+            'obp' => $obp === null ? null : round($obp, 3),
+            'slg' => $slg === null ? null : round($slg, 3),
+            'ops' => $obp === null && $slg === null ? null : round(($obp ?? 0) + ($slg ?? 0), 3),
         ];
     }
 }

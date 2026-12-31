@@ -222,6 +222,49 @@ export interface PublicBattingStats {
   players: BattingStatRow[]
 }
 
+// Jugador en el portal; equipo, posición y torneo son los de su roster más reciente
+export interface PublicPlayer {
+  id: number
+  name: string
+  photo_url: string | null
+  position: string | null
+  team: PublicTeam | null
+  tournament: { id: number, name: string } | null
+}
+
+// Renglón del listado, con su bateo de carrera
+export interface PublicPlayerRow extends PublicPlayer {
+  g: number
+  avg: number | null
+  hr: number
+  rbi: number
+}
+
+export type PlayerStats = Record<string, number | null>
+
+export interface PlayerCareer {
+  seasons: Array<{
+    tournament: { id: number, name: string }
+    teams: Array<{ team: PublicTeam, stats: PlayerStats }>
+    total: PlayerStats
+  }>
+  career: PlayerStats
+}
+
+export interface PublicPlayerProfile extends PublicPlayer {
+  batting: PlayerCareer | null
+  pitching: PlayerCareer | null
+  last_games: Array<{
+    game_id: number
+    tournament_id: number
+    date: string
+    is_home: boolean
+    opponent: string
+    batting: PlayerStats | null
+    pitching: PlayerStats | null
+  }>
+}
+
 const STORAGE_KEY = 'ejpmx.portal.tournament'
 
 let tournamentsRequest: Promise<PublicTournament[]> | null = null
@@ -283,6 +326,17 @@ export const usePublicGamesStore = defineStore('publicGames', {
     // Bateo de todos los jugadores del torneo a una fecha (sin fecha, hoy)
     async fetchBattingStats (tournamentId: number, date?: string | null): Promise<PublicBattingStats> {
       const response = await axiosClient.get(`/public/tournaments/${tournamentId}/stats/batting`, { params: { date: date || undefined } })
+      return response.data
+    },
+
+    // Todos los jugadores dados de alta
+    async fetchPlayers (): Promise<PublicPlayerRow[]> {
+      const response = await axiosClient.get('/public/players')
+      return Array.isArray(response.data) ? response.data : []
+    },
+
+    async fetchPlayer (id: number | string): Promise<PublicPlayerProfile> {
+      const response = await axiosClient.get(`/public/players/${id}`)
       return response.data
     },
 
@@ -379,6 +433,17 @@ export function formatPct (pct: number | null): string {
 
 export function formatGb (gb: number): string {
   return gb === 0 ? '-' : gb.toFixed(1)
+}
+
+// .333, 1.105; sin turnos "-"
+export function formatRate (value: number | null): string {
+  return value === null ? '-' : value.toFixed(3).replace(/^0/, '')
+}
+
+// /jugadores/12/ana-perez
+export function profileRoute (player: { id: number, name: string }) {
+  const slug = player.name.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+  return { name: 'PlayerProfile', params: { id: String(player.id), slug } }
 }
 
 export function initials (name: string): string {

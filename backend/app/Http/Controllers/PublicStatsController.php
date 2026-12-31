@@ -220,7 +220,7 @@ class PublicStatsController extends Controller
      * no completó 5 entradas (4 en juegos de 5 o menos), se la lleva el relevista que sacó más outs.
      * Devuelve el id de la línea de pitcheo, o null si el juego no tiene un ganador al que asignarla.
      */
-    private function winningPitcher(Collection $gameLines): ?int
+    public function winningPitcher(Collection $gameLines): ?int
     {
         $game = $gameLines->first();
         if ($game->home_score === null || $game->away_score === null || $game->home_score == $game->away_score) {
