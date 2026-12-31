@@ -193,23 +193,8 @@
                     </table>
                   </div>
 
-                  <!-- Lineups: abiertos en los partidos en juego; en los demás, al pedirlos -->
-                  <template v-if="hasLineups(game)">
-                    <div class="px-2 pb-2">
-                      <v-btn
-                        variant="text"
-                        size="small"
-                        color="brand-blue"
-                        class="text-none"
-                        :append-icon="lineupsOpen(game) ? 'mdi-chevron-up' : 'mdi-chevron-down'"
-                        :aria-expanded="lineupsOpen(game)"
-                        @click="toggleLineups(game)"
-                      >
-                        {{ lineupsOpen(game) ? 'Ocultar lineups y jugadas' : 'Ver lineups y jugadas' }}
-                      </v-btn>
-                    </div>
-                    <GameLineups v-if="lineupsOpen(game)" :game="game" :lineups="game.lineups!" />
-                  </template>
+                  <!-- Lineups, jugadores destacados y jugadas de anotación -->
+                  <GameLineups v-if="hasLineups(game)" class="mt-2" :game="game" :lineups="game.lineups!" />
                 </v-card>
               </div>
             </template>
@@ -311,12 +296,6 @@ const inningValue = (game: PublicGame, side: 'away' | 'home', inning: number) =>
 // ---- Lineups ----
 
 const hasLineups = (game: PublicGame) => !!game.lineups && (game.lineups.away.length > 0 || game.lineups.home.length > 0)
-// Lo que el visitante abrió o cerró a mano, por partido
-const lineupsToggled = ref<Record<number, boolean>>({})
-const lineupsOpen = (game: PublicGame) => lineupsToggled.value[game.id] ?? game.status === 'in_progress'
-const toggleLineups = (game: PublicGame) => {
-  lineupsToggled.value[game.id] = !lineupsOpen(game)
-}
 
 // ---- Navegación (todo pasa por la URL) ----
 
