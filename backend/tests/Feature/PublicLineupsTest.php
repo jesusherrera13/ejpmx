@@ -81,6 +81,20 @@ class PublicLineupsTest extends TestCase
             ->assertOk()->assertJsonMissingPath('games.0.lineups');
     }
 
+    public function test_ventana_sin_dias_anteriores_no_los_repite(): void
+    {
+        $base = collect((array) DB::table('games')->find($this->game))->except('id')->all();
+        foreach (['2026-12-08', '2026-12-10', '2026-12-20'] as $i => $day) {
+            DB::table('games')->insert(['scheduled_at' => "{$day} 19:00:00", 'game_number' => $i + 2] + $base);
+        }
+        $dates = fn (int $before) => array_column($this->getJson(
+            "/api/public/tournaments/{$this->tournament}/games?around=2026-12-15&before={$before}&after=2"
+        )->assertOk()->json('games'), 'date');
+
+        $this->assertSame(['2026-12-15', '2026-12-20'], $dates(0));
+        $this->assertSame(['2026-12-10', '2026-12-15', '2026-12-20'], $dates(1));
+    }
+
     public function test_al_empezar_batea_el_primero_del_visitante(): void
     {
         $this->lineup('away', array_fill(0, 9, []));

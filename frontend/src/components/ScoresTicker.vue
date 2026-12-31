@@ -113,7 +113,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   usePublicGamesStore, todayString, parseDay, formatTime, teamLabel, teamColor, teamInitials,
   STATUS_LABELS, type PublicGame,
@@ -122,7 +122,7 @@ import {
 const store = usePublicGamesStore()
 
 const sides = ['away', 'home'] as const
-const today = todayString()
+const today = ref(todayString())
 
 // Días con juego que se muestran en la ventana (siempre en orden)
 const LOAD_DAYS = 3
@@ -199,7 +199,7 @@ const load = async () => {
   loading.value = true
   failed.value = false
   try {
-    const page = await store.fetchGames(tournamentId.value, { around: today, before: 2, after: LOAD_DAYS })
+    const page = await store.fetchGames(tournamentId.value, { around: today.value, before: 2, after: LOAD_DAYS })
     games.value = page.games
     prevDate.value = page.prev_date
     nextDate.value = page.next_date
@@ -215,7 +215,7 @@ const load = async () => {
   await nextTick()
   const container = tickerContainer.value
   if (container) {
-    const target = days.value.find(day => day.date >= today)
+    const target = days.value.find(day => day.date >= today.value)
     const element = target && container.querySelector<HTMLElement>(`[data-day="${target.date}"]`)
     container.classList.remove('scroll-smooth')
     container.scrollLeft = element ? element.offsetLeft - container.offsetLeft - 8 : container.scrollWidth
@@ -264,6 +264,42 @@ const loadNewer = async () => {
   if (tickerContainer.value) tickerContainer.value.scrollLeft += SCROLL_STEP
 }
 
+// Con partidos en juego (o en el día de hoy, que pueden empezar) se actualiza solo, sin mover lo que se está viendo
+const POLL_MS = 15000
+let pollTimer: ReturnType<typeof setInterval> | undefined
+let polling = false
+
+const pollGames = async () => {
+  if (document.hidden || polling || loading.value || !tournamentId.value || !games.value.length) return
+  today.value = todayString()
+  if (!games.value.some(game => game.status === 'in_progress' || game.date === today.value)) return
+
+  const id = tournamentId.value
+  // Los días ya cargados a cada lado de hoy (el servidor acepta hasta 14)
+  const past = days.value.filter(day => day.date < today.value).length
+  const upcoming = days.value.length - past
+  polling = true
+  try {
+    const { from, to, games: fresh } = await store.fetchGames(id, {
+      around: today.value, before: Math.min(past, 14), after: Math.min(upcoming, 14),
+    })
+    // Mientras respondía pudo cambiar el torneo
+    if (id !== tournamentId.value || loading.value || !from || !to) return
+    const ids = new Set(fresh.map(game => game.id))
+    const others = games.value.filter(game => !ids.has(game.id) && (game.date < from || game.date > to))
+    games.value = [
+      ...others.filter(game => game.date < from),
+      ...fresh,
+      ...others.filter(game => game.date > to),
+    ]
+  } catch (error) {
+    // Se queda lo último que se vio; se reintenta en la siguiente vuelta
+    console.error('Error al actualizar el marcador:', error)
+  } finally {
+    polling = false
+  }
+}
+
 // ---- Desplazamiento ----
 
 // Dos tarjetas (170px) más su separación
@@ -293,7 +329,14 @@ const selectTournament = (id: number) => {
   load()
 }
 
+onBeforeUnmount(() => {
+  clearInterval(pollTimer)
+  document.removeEventListener('visibilitychange', pollGames)
+})
+
 onMounted(async () => {
+  pollTimer = setInterval(pollGames, POLL_MS)
+  document.addEventListener('visibilitychange', pollGames)
   await store.fetchTournaments()
   if (store.error) failed.value = true
   tournamentId.value = store.defaultTournamentId()

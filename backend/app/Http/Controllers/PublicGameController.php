@@ -78,7 +78,7 @@ class PublicGameController extends Controller
             $window = collect([$validated['date']]);
         } else {
             $around = $validated['around'] ?? Carbon::today()->toDateString();
-            $window = $dates->filter(fn ($date) => $date < $around)->slice(-($validated['before'] ?? 1))
+            $window = $dates->filter(fn ($date) => $date < $around)->take(-($validated['before'] ?? 1))
                 ->merge($dates->filter(fn ($date) => $date >= $around)->take($validated['after'] ?? 3))
                 ->values();
         }
