@@ -185,7 +185,7 @@
           <!-- Módulo: JUGADORES -->
           <v-data-table
             v-else-if="activeTab === 'jugadores'"
-            :headers="withOwnerColumn(playerHeaders)"
+            :headers="visiblePlayerHeaders"
             :items="filteredPlayers"
             :loading="playersStore.loading"
             class="admin-data-table bg-white"
@@ -770,13 +770,6 @@ const teamHeaders = [
   { title: 'Acciones', key: 'actions', align: 'center', sortable: false }
 ]
 
-// En celular solo lo indispensable: equipo, estado y acciones
-const { xs } = useDisplay()
-const MOBILE_TEAM_COLUMNS = ['name', 'is_active', 'actions']
-const visibleTeamHeaders = computed(() => (xs.value
-  ? teamHeaders.filter(header => MOBILE_TEAM_COLUMNS.includes(header.key))
-  : teamHeaders))
-
 const playerHeaders = [
   { title: 'ID', key: 'id' },
   { title: 'Jugador', key: 'full_name' },
@@ -785,6 +778,13 @@ const playerHeaders = [
   { title: 'Estado', key: 'is_active', align: 'center' },
   { title: 'Acciones', key: 'actions', align: 'center', sortable: false }
 ]
+
+// En celular, equipos y jugadores muestran solo lo indispensable: nombre, estado y acciones
+const { xs } = useDisplay()
+const MOBILE_COLUMNS = ['name', 'full_name', 'is_active', 'actions']
+const forScreen = (headers) => (xs.value ? headers.filter(header => MOBILE_COLUMNS.includes(header.key)) : headers)
+const visibleTeamHeaders = computed(() => forScreen(teamHeaders))
+const visiblePlayerHeaders = computed(() => forScreen(playerHeaders))
 
 const sponsorHeaders = [
   { title: 'Patrocinador', key: 'name' },
@@ -811,7 +811,7 @@ const tournamentHeaders = [
   { title: 'Acciones', key: 'actions', align: 'center', sortable: false }
 ]
 
-// Los administradores ven registros de todos los usuarios: en jugadores y torneos se agrega la columna del propietario
+// Los administradores ven registros de todos los usuarios: en torneos se agrega la columna del propietario
 const ADMIN_ROLES = ['Master', 'Administrador']
 const isAdmin = computed(() => (authStore.user?.roles || []).some(role => ADMIN_ROLES.includes(role.name)))
 
@@ -854,7 +854,7 @@ const filteredTeams = computed(() => searchRows(teamsStore.teams, team => [
 
 const filteredPlayers = computed(() => searchRows(playersStore.players, player => [
   player.id, player.first_name, player.last_name, player.second_last_name,
-  player.curp, player.birthdate, ownerName(player), statusLabel(player.is_active)
+  player.curp, player.birthdate, statusLabel(player.is_active)
 ]))
 
 const filteredTournaments = computed(() => searchRows(tournamentsStore.tournaments, tournament => [
