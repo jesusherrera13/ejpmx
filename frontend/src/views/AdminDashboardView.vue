@@ -161,7 +161,7 @@
             :headers="visibleTeamHeaders"
             :items="filteredTeams"
             :loading="teamsStore.loading"
-            class="admin-data-table bg-white"
+            class="admin-data-table name-first bg-white"
             density="compact"
           >
             <template v-slot:item.name="{ item }">
@@ -188,7 +188,7 @@
             :headers="visiblePlayerHeaders"
             :items="filteredPlayers"
             :loading="playersStore.loading"
-            class="admin-data-table bg-white"
+            class="admin-data-table name-first bg-white"
             density="compact"
           >
             <template v-slot:item.full_name="{ item }">
@@ -781,8 +781,16 @@ const playerHeaders = [
 
 // En celular, equipos y jugadores muestran solo lo indispensable: nombre, estado y acciones
 const { xs } = useDisplay()
-const MOBILE_COLUMNS = ['name', 'full_name', 'is_active', 'actions']
-const forScreen = (headers) => (xs.value ? headers.filter(header => MOBILE_COLUMNS.includes(header.key)) : headers)
+// El nombre se lleva todo el ancho que sobra y la columna de acciones va sin título (solo el botón ⋮)
+const MOBILE_COLUMNS = {
+  name: { width: '100%' },
+  full_name: { width: '100%' },
+  is_active: {},
+  actions: { title: '', headerProps: { 'aria-label': 'Acciones' } }
+}
+const forScreen = (headers) => (xs.value
+  ? headers.filter(header => header.key in MOBILE_COLUMNS).map(header => ({ ...header, ...MOBILE_COLUMNS[header.key] }))
+  : headers)
 const visibleTeamHeaders = computed(() => forScreen(teamHeaders))
 const visiblePlayerHeaders = computed(() => forScreen(playerHeaders))
 
@@ -1413,6 +1421,18 @@ const getCoverImage = (item) => (isVideoPost(item) ? videoThumbnail(item.video_u
 .admin-data-table :deep(td) {
   border-bottom: 1px solid #f1f5f9 !important;
   height: 30px !important;
+}
+
+/* Celular: menos margen entre columnas para que quepa el nombre completo */
+@media (max-width: 599px) {
+  .name-first :deep(th),
+  .name-first :deep(td) {
+    padding: 0 6px !important;
+  }
+  .name-first :deep(th:first-child),
+  .name-first :deep(td:first-child) {
+    padding-left: 12px !important;
+  }
 }
 
 .admin-data-table :deep(.v-data-table-footer) {
