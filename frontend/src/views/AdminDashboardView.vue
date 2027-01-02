@@ -158,7 +158,7 @@
           <!-- Módulo: EQUIPOS -->
           <v-data-table
             v-else-if="activeTab === 'equipos'"
-            :headers="withOwnerColumn(teamHeaders)"
+            :headers="visibleTeamHeaders"
             :items="filteredTeams"
             :loading="teamsStore.loading"
             class="admin-data-table bg-white"
@@ -628,6 +628,7 @@
 
 <script setup>
 import { ref, computed, watch, onMounted } from 'vue'
+import { useDisplay } from 'vuetify'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useUsersStore } from '@/stores/users'
@@ -769,6 +770,13 @@ const teamHeaders = [
   { title: 'Acciones', key: 'actions', align: 'center', sortable: false }
 ]
 
+// En celular solo lo indispensable: equipo, estado y acciones
+const { xs } = useDisplay()
+const MOBILE_TEAM_COLUMNS = ['name', 'is_active', 'actions']
+const visibleTeamHeaders = computed(() => (xs.value
+  ? teamHeaders.filter(header => MOBILE_TEAM_COLUMNS.includes(header.key))
+  : teamHeaders))
+
 const playerHeaders = [
   { title: 'ID', key: 'id' },
   { title: 'Jugador', key: 'full_name' },
@@ -803,7 +811,7 @@ const tournamentHeaders = [
   { title: 'Acciones', key: 'actions', align: 'center', sortable: false }
 ]
 
-// Los administradores ven registros de todos los usuarios: se agrega la columna del propietario
+// Los administradores ven registros de todos los usuarios: en jugadores y torneos se agrega la columna del propietario
 const ADMIN_ROLES = ['Master', 'Administrador']
 const isAdmin = computed(() => (authStore.user?.roles || []).some(role => ADMIN_ROLES.includes(role.name)))
 
@@ -841,7 +849,7 @@ const filteredRoles = computed(() => searchRows(rolesStore.roles, rol => [
 ]))
 
 const filteredTeams = computed(() => searchRows(teamsStore.teams, team => [
-  team.id, team.name, team.short_name, team.abbreviation, ownerName(team), statusLabel(team.is_active)
+  team.id, team.name, team.short_name, team.abbreviation, statusLabel(team.is_active)
 ]))
 
 const filteredPlayers = computed(() => searchRows(playersStore.players, player => [
