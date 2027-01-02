@@ -1,9 +1,11 @@
 <template>
   <!-- Barra principal: marca, secciones y cuenta -->
-  <v-app-bar flat color="brand-blue" class="text-white px-md-8" height="56" order="1">
-    <router-link to="/" class="d-flex align-center mr-6 text-white text-decoration-none">
-      <span class="font-weight-black text-h6 tracking-wider">EL JUEGO PERFECTO</span>
-      <span class="text-caption font-weight-medium ml-1 text-white">MX</span>
+  <v-app-bar flat color="brand-blue" class="text-white px-2 px-md-8" height="56" order="1">
+    <!-- Secciones en pantallas chicas: abre el menú lateral -->
+    <v-app-bar-nav-icon class="d-lg-none" color="white" aria-label="Menú" :aria-expanded="drawer" @click="drawer = !drawer" />
+
+    <router-link to="/" class="d-flex align-center flex-shrink-0 ml-2 mr-6" aria-label="El Juego Perfecto MX, inicio">
+      <img :src="logo" alt="El Juego Perfecto MX" width="46" height="46" class="d-block">
     </router-link>
 
     <div class="d-none d-lg-flex ga-4 align-center">
@@ -122,16 +124,34 @@
     </div>
   </v-app-bar>
 
+  <!-- Menú lateral con las mismas secciones de la barra (pantallas chicas) -->
+  <v-navigation-drawer v-model="drawer" temporary width="260" aria-label="Secciones">
+    <v-list nav class="py-3">
+      <v-list-item
+        v-for="link in mainLinks"
+        :key="link.title"
+        :to="link.to"
+        :title="link.title"
+        color="brand-blue"
+        rounded="lg"
+        class="font-weight-bold"
+        @click="drawer = false"
+      />
+    </v-list>
+  </v-navigation-drawer>
 
   <!-- Marcador con los partidos de los torneos públicos -->
   <ScoresTicker v-if="showTicker" />
 </template>
 
 <script setup>
+import { ref, watch } from 'vue'
+import { useDisplay } from 'vuetify'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import ScoresTicker from '@/components/ScoresTicker.vue'
 import { mainLinks } from '@/utils/siteLinks'
+import logo from '@/assets/logo-bateador.png'
 
 defineProps({
   // El marcador de partidos debajo de la barra (se puede ocultar en páginas que no lo necesiten)
@@ -141,6 +161,10 @@ defineProps({
 const router = useRouter()
 const authStore = useAuthStore()
 
+// Menú lateral: si la pantalla crece y ya se ve la barra completa, se cierra
+const { lgAndUp } = useDisplay()
+const drawer = ref(false)
+watch(lgAndUp, (isLarge) => { if (isLarge) drawer.value = false })
 
 const handleLogout = async () => {
   try {
