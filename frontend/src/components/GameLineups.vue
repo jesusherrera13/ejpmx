@@ -11,7 +11,7 @@
           <v-icon v-for="out in 3" :key="out" :icon="out <= live.outs ? 'mdi-circle' : 'mdi-circle-outline'" size="10" />
           <span class="ml-1">{{ live.outs }} {{ live.outs === 1 ? 'out' : 'outs' }}</span>
         </span>
-        <span class="ml-auto text-grey-darken-1 text-truncate">Batea {{ game[live.batting].name }}</span>
+        <span class="ml-auto text-grey-darken-1 text-truncate">Batea {{ teamName(game[live.batting]) }}</span>
       </div>
 
       <div class="turns">
@@ -40,7 +40,7 @@
         <div class="overflow-hidden">
           <div class="turn-label">Lanzando</div>
           <div class="font-weight-bold text-truncate" :title="live.pitcher.name">{{ live.pitcher.name }}</div>
-          <div class="text-xxs text-grey-darken-1 text-truncate">{{ game[fielding].name }}</div>
+          <div class="text-xxs text-grey-darken-1 text-truncate">{{ teamName(game[fielding]) }}</div>
         </div>
       </div>
     </div>
@@ -57,7 +57,7 @@
           </colgroup>
           <thead>
             <tr>
-              <th class="text-left" colspan="2">{{ game[side].name }}</th>
+              <th class="text-left" colspan="2">{{ teamName(game[side]) }}</th>
               <th title="Turnos al bat">AB</th>
               <th title="Carreras">C</th>
               <th title="Hits">H</th>
@@ -95,7 +95,7 @@
           </tfoot>
         </table>
         <div v-else class="text-caption text-grey-darken-1">
-          <div class="font-weight-bold">{{ game[side].name }}</div>
+          <div class="font-weight-bold">{{ teamName(game[side]) }}</div>
           Lineup por confirmar.
         </div>
       </div>
@@ -109,8 +109,11 @@
 import { computed } from 'vue'
 import GameHighlights from '@/components/GameHighlights.vue'
 import { initials, teamColor, type GameLineups, type LineupTurn, type PublicGame } from '@/stores/publicGames'
+import { useTeamName } from '@/utils/teamName'
 
 const props = defineProps<{ game: PublicGame, lineups: GameLineups }>()
+
+const teamName = useTeamName()
 
 const sides = ['away', 'home'] as const
 const TURN_LABELS: Record<LineupTurn, string> = { at_bat: 'Al bat', on_deck: 'En espera', in_hole: 'Le sigue' }

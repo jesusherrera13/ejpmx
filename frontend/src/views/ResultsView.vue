@@ -175,7 +175,7 @@
                                 <span class="avatar-text">{{ teamInitials(game[side]) }}</span>
                               </v-avatar>
                               <div class="overflow-hidden">
-                                <div class="font-weight-bold text-truncate">{{ game[side].name }}</div>
+                                <div class="font-weight-bold text-truncate" :title="game[side].name">{{ teamName(game[side]) }}</div>
                                 <div class="text-xxs text-grey">{{ game[side].record }} · {{ side === 'away' ? 'Visitante' : 'Local' }}</div>
                               </div>
                             </div>
@@ -223,10 +223,12 @@ import GameLineups from '@/components/GameLineups.vue'
 import SiteFooter from '@/components/SiteFooter.vue'
 import SiteHeader from '@/components/SiteHeader.vue'
 import SponsoredAds from '@/components/SponsoredAds.vue'
+import { useTeamName } from '@/utils/teamName'
 
 const route = useRoute()
 const router = useRouter()
 const store = usePublicGamesStore()
+const teamName = useTeamName()
 
 const sides = ['away', 'home'] as const
 const today = todayString()
@@ -462,6 +464,19 @@ watch(() => route.query.fecha, (now, before) => {
 }
 .total-col {
   background: #fafafa;
+}
+/* Celular: con el nombre corto caben las entradas y el total (C, H, E) sin deslizar */
+@media (max-width: 599px) {
+  .team-col {
+    min-width: 0;
+    max-width: 150px;
+  }
+  .score-table .inning-col,
+  .score-table .total-col {
+    width: auto;
+    padding-left: 3px;
+    padding-right: 3px;
+  }
 }
 .live-dot {
   width: 6px;

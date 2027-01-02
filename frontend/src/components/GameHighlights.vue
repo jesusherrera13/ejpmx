@@ -10,7 +10,7 @@
           </v-avatar>
           <div class="overflow-hidden">
             <div class="font-weight-bold text-truncate" :title="star.player.name">{{ star.player.name }}</div>
-            <div class="text-xxs text-grey-darken-1 text-truncate">{{ game[star.side].name }}</div>
+            <div class="text-xxs text-grey-darken-1 text-truncate">{{ teamName(game[star.side]) }}</div>
             <div class="star-line">{{ summary(star.player) }}</div>
           </div>
         </div>
@@ -49,7 +49,7 @@
       <h3 class="section-title">Lo más relevante por equipo</h3>
       <div class="teams">
         <div v-for="side in sides" :key="side">
-          <div class="font-weight-bold mb-1">{{ game[side].name }}</div>
+          <div class="font-weight-bold mb-1">{{ teamName(game[side]) }}</div>
           <dl v-if="notes[side].length" class="notes">
             <template v-for="note in notes[side]" :key="note.label">
               <dt>{{ note.label }}</dt>
@@ -66,9 +66,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { initials, teamColor, teamLabel, type GameLineups, type LineupPlayer, type PublicGame, type ScoringPlay } from '@/stores/publicGames'
+import { useTeamName } from '@/utils/teamName'
 
 // Resumen del partido debajo de los lineups, como el box score de MLB: destacados, carreras y notas por equipo
 const props = defineProps<{ game: PublicGame, lineups: GameLineups }>()
+
+const teamName = useTeamName()
 
 const sides = ['away', 'home'] as const
 
